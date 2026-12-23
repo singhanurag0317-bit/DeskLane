@@ -5,6 +5,7 @@ import ProtectedRoute from './components/ProtectedRoute'
 import Dashboard from './pages/Dashboard'
 import CreateRoom from './pages/CreateRoom'
 import JoinRoom from './pages/JoinRoom'
+import Room from './pages/Room'
 
 export default function App() {
   const { user, loading } = useAuth()
@@ -25,6 +26,7 @@ export default function App() {
           <Route index element={<Dashboard />} />
           <Route path="create-room" element={<CreateRoom />} />
           <Route path="join-room" element={<JoinRoom />} />
+          <Route path="room/:roomId" element={<Room />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

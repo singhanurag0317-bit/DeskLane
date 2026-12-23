@@ -1,0 +1,262 @@
+import { useState, useEffect, useRef } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
+import { useRoom } from '../context/RoomContext'
+import { webrtcService } from '../services/webrtcService'
+
+export default function Room() {
+  const { user } = useAuth()
+  const { currentRoom, setParticipants, isHost, isPresenter } = useRoom()
+  const { roomId } = useParams()
+  const navigate = useNavigate()
+
+  const [lobby, setLobby] = useState(true)
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null)
+  const [audioMuted, setAudioMuted] = useState(false)
+  const [videoOn, setVideoOn] = useState(false)
+  const [callError, setCallError] = useState<string | null>(null)
+  const localVideoRef = useRef<HTMLVideoElement>(null)
+
+  useEffect(() => {
+    if (!roomId) return
+
+    webrtcService.setCallbacks({
+      onRemoteStream: (uid: string, stream: MediaStream) => {
+        const videoEl = document.getElementById(`remote-video-${uid}`) as HTMLVideoElement | null
+        if (videoEl) {
+          videoEl.srcObject = stream
+          videoEl.play()
+        }
+      },
+      onPeerLeft: (_uid: string) => {
+        const videoEl = document.getElementById(`remote-video-${_uid}`) as HTMLVideoElement | null
+        if (videoEl) {
+          videoEl.srcObject = null
+        }
+      },
+      onError: (_uid: string | null, error: string) => {
+        setCallError(error)
+        setTimeout(() => setCallError(null), 5000)
+      },
+    })
+  }, [])
+
+  const joinLobby = async () => {
+    try {
+      const stream = await webrtcService.initLocalMedia({ video: true, audio: true })
+      setLocalStream(stream)
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = stream
+        localVideoRef.current.play()
+      }
+      setLobby(false)
+    } catch (err: unknown) {
+      setCallError(err instanceof Error ? err.message : 'Camera/mic access failed')
+    }
+  }
+
+  const enterRoom = async () => {
+    if (!currentRoom || !user) return
+
+    try {
+      await webrtcService.joinCall(currentRoom.roomId, user.uid, localStream!)
+      setParticipants([
+        {
+          uid: user.uid,
+          displayName: user.displayName || 'Anonymous',
+          joinedAt: Date.now(),
+          role: isHost ? 'host' : 'participant',
+          isPresenter: isPresenter,
+          isMuted: audioMuted,
+          hasVideo: videoOn,
+        },
+      ])
+    } catch (err: unknown) {
+      setCallError(err instanceof Error ? err.message : 'Failed to enter call')
+    }
+  }
+
+  const leaveRoom = () => {
+    webrtcService.leaveCall()
+    navigate('/')
+  }
+
+  const handleMute = async () => {
+    const newMuted = !audioMuted
+    await webrtcService.muteAudio(newMuted)
+    setAudioMuted(newMuted)
+  }
+
+  const handleVideo = async () => {
+    const newVideo = !videoOn
+    await webrtcService.toggleVideo(newVideo)
+    setVideoOn(newVideo)
+  }
+
+  if (!currentRoom) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
+        <div className="text-center">
+          <div className="animate-spin h-12 w-12 border-4 border-blue-600 border-t-transparent rounded-full mb-4" />
+          <p className="text-gray-500 dark:text-gray-400">Entering room...</p>
+        </div>
+      </div>
+    )
+  }
+
+  const muteIcon = audioMuted ? '🔇' : '🎙️'
+  const videoIcon = videoOn ? '📹' : '📹'
+
+  return (
+    <div className="min-h-screen bg-gray-900 text-white flex flex-col">
+      <header className="bg-gray-800 border-b border-gray-700 px-6 py-4 flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <h1 className="text-lg font-bold">{currentRoom.name}</h1>
+          <span className="text-xs bg-green-600 px-2 py-1 rounded text-white">
+            {currentRoom.status === 'active' ? 'Live' : 'Closed'}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleMute}
+            className={`p-2 rounded-lg hover:bg-gray-700 ${audioMuted ? 'text-red-400' : 'text-gray-300'}`}
+          >
+            {muteIcon}
+          </button>
+          <button
+            onClick={handleVideo}
+            className={`p-2 rounded-lg hover:bg-gray-700 ${videoOn ? 'text-green-400' : 'text-gray-300'}`}
+          >
+            {videoIcon}
+          </button>
+          <button
+            onClick={leaveRoom}
+            className="text-red-400 hover:text-red-300 px-4 py-2 rounded-lg hover:bg-gray-700 font-medium"
+          >
+            Leave
+          </button>
+        </div>
+      </header>
+
+      {lobby ? (
+        <div className="flex-1 flex flex-col items-center justify-center p-6">
+          <div className="max-w-2xl w-full bg-gray-800 rounded-xl shadow-2xl p-8 text-center border border-gray-700">
+            <h2 className="text-2xl font-bold mb-2">Check Your Devices</h2>
+            <p className="text-gray-400 mb-8">Make sure your camera and microphone are ready before joining.</p>
+
+            <div className="mb-8">
+              <h3 className="text-lg font-semibold mb-4">Your Preview</h3>
+              <div className="w-64 h-48 bg-black rounded-lg overflow-hidden relative mx-auto mb-4">
+                {localStream ? (
+                  <video
+                    ref={localVideoRef}
+                    autoPlay
+                    muted
+                    playsInline
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-gray-500">
+                    No camera access
+                  </div>
+                )}
+              </div>
+              <div className="flex justify-center gap-4">
+                <button
+                  onClick={joinLobby}
+                  disabled={!!localStream}
+                  className="px-6 py-3 bg-gray-600 hover:bg-gray-500 rounded-lg font-medium disabled:opacity-50"
+                >
+                  {localStream ? 'Devices Ready' : 'Start Camera'}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-3 text-left">
+              <div className="flex items-center justify-between p-3 bg-gray-900 rounded-lg border border-gray-700">
+                <span className="text-sm">Camera</span>
+                <span className={`text-xs px-2 py-1 rounded ${localStream ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}`}>
+                  {localStream ? 'On' : 'Off'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between p-3 bg-gray-900 rounded-lg border border-gray-700">
+                <span className="text-sm">Microphone</span>
+                <span className={`text-xs px-2 py-1 rounded ${localStream ? 'bg-green-600 text-white' : 'bg-red-600 text-white'}`}>
+                  {localStream ? 'On' : 'Off'}
+                </span>
+              </div>
+            </div>
+
+            <button
+              onClick={enterRoom}
+              disabled={!localStream}
+              className="w-full mt-8 px-8 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold text-lg disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {localStream ? 'Join Study Room' : 'Start Devices First'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex-1 relative overflow-hidden">
+          {callError && (
+            <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-red-900/90 backdrop-blur text-red-200 px-4 py-2 rounded-lg text-xs border border-red-500/30 z-20">
+              {callError}
+            </div>
+          )}
+
+          {localStream && (
+            <div className="absolute bottom-6 left-6 w-48 h-36 bg-black rounded-lg overflow-hidden border border-gray-600 z-10 shadow-lg">
+              <video
+                ref={localVideoRef}
+                autoPlay
+                muted
+                playsInline
+                className="w-full h-full object-cover"
+              />
+              <div className="absolute bottom-0 left-0 w-full bg-black/50 px-2 py-1 text-[10px] text-gray-300">
+                You
+              </div>
+            </div>
+          )}
+
+          <div className="absolute inset-0 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 p-4">
+            {webrtcService.getRemoteStreams().map(([uid]) => (
+              <div key={uid} className="bg-black rounded-lg overflow-hidden relative group">
+                <video
+                  id={`remote-video-${uid}`}
+                  autoPlay
+                  playsInline
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute bottom-0 left-0 w-full bg-black/60 px-2 py-1 text-xs text-gray-300">
+                  {uid}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-3 z-20">
+            <button
+              onClick={handleMute}
+              className={`w-12 h-12 rounded-full flex items-center justify-center text-white shadow-lg transition ${audioMuted ? 'bg-red-600' : 'bg-gray-700'}`}
+            >
+              {muteIcon}
+            </button>
+            <button
+              onClick={handleVideo}
+              className={`w-12 h-12 rounded-full flex items-center justify-center text-white shadow-lg transition ${videoOn ? 'bg-green-600' : 'bg-gray-700'}`}
+            >
+              {videoIcon}
+            </button>
+            <button
+              onClick={leaveRoom}
+              className="w-12 h-12 rounded-full flex items-center justify-center text-white bg-red-600 shadow-lg"
+            >
+              🚪
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
