@@ -1,4 +1,5 @@
 import { useAuth } from '../context/AuthContext'
+import { Link } from 'react-router-dom'
 
 export default function Dashboard() {
   const { user, logout } = useAuth()
@@ -6,7 +7,9 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
       <nav className="bg-white dark:bg-gray-800 shadow px-6 py-4 flex items-center justify-between">
-        <h1 className="text-xl font-bold text-gray-900 dark:text-white">DeskLane</h1>
+        <Link to="/" className="text-xl font-bold text-gray-900 dark:text-white hover:text-blue-600">
+          DeskLane
+        </Link>
         <div className="flex items-center gap-4">
           <span className="text-sm text-gray-500">
             Hello, {user?.displayName || user?.email}
@@ -23,12 +26,16 @@ export default function Dashboard() {
         <div className="bg-white dark:bg-gray-800 rounded-xl shadow p-6">
           <h2 className="text-lg font-semibold mb-4 text-gray-900 dark:text-white">Your Dashboard</h2>
           <div className="grid grid-cols-2 gap-4">
-            <button className="bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg font-medium">
-              Create Room
-            </button>
-            <button className="bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-900 dark:text-white py-3 rounded-lg font-medium">
-              Join by Code
-            </button>
+            <Link to="/create-room">
+              <button className="bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg font-medium w-full">
+                Create Room
+              </button>
+            </Link>
+            <Link to="/join-room">
+              <button className="bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-900 dark:text-white py-3 rounded-lg font-medium w-full">
+                Join by Code
+              </button>
+            </Link>
           </div>
         </div>
         <div className="bg-white dark:bg-gray-800 rounded-xl shadow p-6">

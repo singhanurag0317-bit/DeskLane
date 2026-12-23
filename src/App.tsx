@@ -3,6 +3,8 @@ import { useAuth } from './context/AuthContext'
 import Auth from './pages/Auth'
 import ProtectedRoute from './components/ProtectedRoute'
 import Dashboard from './pages/Dashboard'
+import CreateRoom from './pages/CreateRoom'
+import JoinRoom from './pages/JoinRoom'
 
 export default function App() {
   const { user, loading } = useAuth()
@@ -20,7 +22,9 @@ export default function App() {
       <Routes>
         <Route path="/auth" element={user ? <Navigate to="/" replace /> : <Auth />} />
         <Route element={<ProtectedRoute />}>
-          <Route path="/" element={<Dashboard />} />
+          <Route index element={<Dashboard />} />
+          <Route path="create-room" element={<CreateRoom />} />
+          <Route path="join-room" element={<JoinRoom />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
