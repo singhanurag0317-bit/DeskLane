@@ -6,6 +6,9 @@ import { webrtcService } from '../services/webrtcService'
 import Whiteboard from '../components/Whiteboard'
 import PairingQR from '../components/PairingQR'
 import { pairingService } from '../services/pairingService'
+import Chat from '../components/Chat'
+import SharedTimer from '../components/SharedTimer'
+import SolveTogether from '../components/SolveTogether'
 
 export default function Room() {
   const { user } = useAuth()
@@ -237,68 +240,67 @@ export default function Room() {
           </div>
         </div>
       ) : (
-        <div className="flex-1 relative overflow-hidden">
+        <div className="flex-1 overflow-hidden">
           {callError && (
             <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-red-900/90 backdrop-blur text-red-200 px-4 py-2 rounded-lg text-xs border border-red-500/30 z-20">
               {callError}
             </div>
           )}
 
-          {localStream && (
-            <div className="absolute bottom-6 left-6 w-48 h-36 bg-black rounded-lg overflow-hidden border border-gray-600 z-10 shadow-lg">
-              <video
-                ref={localVideoRef}
-                autoPlay
-                muted
-                playsInline
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute bottom-0 left-0 w-full bg-black/50 px-2 py-1 text-[10px] text-gray-300">
-                You
-              </div>
-            </div>
-          )}
+          <div className="flex h-full">
+            {/* Main area: Video grid + Whiteboard */}
+            <div className="flex-1 flex flex-col h-full overflow-hidden">
+              {localStream && (
+                <div className="absolute bottom-6 left-6 w-48 h-36 bg-black rounded-lg overflow-hidden border border-gray-600 z-10 shadow-lg">
+                  <video
+                    ref={localVideoRef}
+                    autoPlay
+                    muted
+                    playsInline
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute bottom-0 left-0 w-full bg-black/50 px-2 py-1 text-[10px] text-gray-300">
+                    You
+                  </div>
+                </div>
+              )}
 
-          <div className="absolute top-0 left-0 right-0 h-1/2 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 p-4 overflow-hidden">
-            {webrtcService.getRemoteStreams().map(([uid]) => (
-              <div key={uid} className="bg-black rounded-lg overflow-hidden relative group">
-                <video
-                  id={`remote-video-${uid}`}
-                  autoPlay
-                  playsInline
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute bottom-0 left-0 w-full bg-black/60 px-2 py-1 text-xs text-gray-300">
-                  {uid}
+              <div className="flex-1 overflow-y-auto p-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                  {webrtcService.getRemoteStreams().map(([uid]) => (
+                    <div key={uid} className="bg-black rounded-lg overflow-hidden relative group aspect-video">
+                      <video
+                        id={`remote-video-${uid}`}
+                        autoPlay
+                        playsInline
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute bottom-0 left-0 w-full bg-black/60 px-2 py-1 text-xs text-gray-300">
+                        {uid}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
-            ))}
-          </div>
 
-          {/* Whiteboard */}
-          <div className="absolute top-1/2 left-0 right-0 bottom-40 h-1/2 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-700 overflow-hidden">
-            <Whiteboard width={1200} height={800} />
-          </div>
+              <div className="flex-1 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-700 overflow-hidden">
+                <Whiteboard width={1200} height={800} />
+              </div>
+            </div>
 
-          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-3 z-20">
-            <button
-              onClick={handleMute}
-              className={`w-12 h-12 rounded-full flex items-center justify-center text-white shadow-lg transition ${audioMuted ? 'bg-red-600' : 'bg-gray-700'}`}
-            >
-              {muteIcon}
-            </button>
-            <button
-              onClick={handleVideo}
-              className={`w-12 h-12 rounded-full flex items-center justify-center text-white shadow-lg transition ${videoOn ? 'bg-green-600' : 'bg-gray-700'}`}
-            >
-              {videoIcon}
-            </button>
-            <button
-              onClick={leaveRoom}
-              className="w-12 h-12 rounded-full flex items-center justify-center text-white bg-red-600 shadow-lg"
-            >
-              🚪
-            </button>
+            {/* Right sidebar: Chat + Timer + Solve Together */}
+            <div className="w-80 bg-gray-800 border-l border-gray-700 flex flex-col h-full overflow-hidden">
+              <div className="p-4 border-b border-gray-700">
+                <h3 className="text-sm font-semibold text-gray-300 uppercase tracking-wider">Room Tools</h3>
+              </div>
+              <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                <SharedTimer roomId={roomId!} isHost={isHost} />
+                <SolveTogether roomId={roomId!} isHost={isHost} />
+                <div className="border-t border-gray-700 pt-4">
+                  <Chat roomId={roomId!} />
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}
