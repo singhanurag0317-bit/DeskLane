@@ -6,6 +6,7 @@ import Dashboard from './pages/Dashboard'
 import CreateRoom from './pages/CreateRoom'
 import JoinRoom from './pages/JoinRoom'
 import Room from './pages/Room'
+import SessionHistory from './pages/SessionHistory'
 
 export default function App() {
   const { user, loading } = useAuth()
@@ -27,6 +28,7 @@ export default function App() {
           <Route path="create-room" element={<CreateRoom />} />
           <Route path="join-room" element={<JoinRoom />} />
           <Route path="room/:roomId" element={<Room />} />
+          <Route path="session-history" element={<SessionHistory />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

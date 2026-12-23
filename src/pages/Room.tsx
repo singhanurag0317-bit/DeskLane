@@ -9,6 +9,7 @@ import { pairingService } from '../services/pairingService'
 import Chat from '../components/Chat'
 import SharedTimer from '../components/SharedTimer'
 import SolveTogether from '../components/SolveTogether'
+import { sessionService } from '../services/sessionService'
 
 export default function Room() {
   const { user } = useAuth()
@@ -24,6 +25,8 @@ export default function Room() {
   const [showPairing, setShowPairing] = useState(false)
   const [pairingCode, setPairingCode] = useState('')
   const [sharedPages, setSharedPages] = useState<any[]>([])
+  const [showSaveModal, setShowSaveModal] = useState(false)
+  const [savingMaterials, setSavingMaterials] = useState<string[]>([])
   const localVideoRef = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
@@ -130,6 +133,37 @@ export default function Room() {
     }
   }
 
+  const handleSaveSession = async (selectedMaterials: string[]) => {
+    if (!currentRoom || !user) return
+    setSavingMaterials(selectedMaterials)
+
+    try {
+      const materials = selectedMaterials.map((url) => ({
+        type: 'sharedResource' as const,
+        url,
+        savedBy: user.uid,
+        savedAt: Date.now(),
+      }))
+
+      await sessionService.saveSession(currentRoom.roomId, materials)
+      setShowSaveModal(false)
+      setSavingMaterials([])
+    } catch (err: unknown) {
+      setCallError(err instanceof Error ? err.message : 'Failed to save session')
+      setSavingMaterials([])
+    }
+  }
+
+  const handleLeaveWithSave = () => {
+    if (!currentRoom) return
+    const materials = sharedPages.map((p) => p.url)
+    if (materials.length > 0) {
+      setShowSaveModal(true)
+    } else {
+      leaveRoom()
+    }
+  }
+
   if (!currentRoom) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
@@ -173,7 +207,7 @@ export default function Room() {
             📱 Pair Phone
           </button>
           <button
-            onClick={leaveRoom}
+            onClick={handleLeaveWithSave}
             className="text-red-400 hover:text-red-300 px-4 py-2 rounded-lg hover:bg-gray-700 font-medium"
           >
             Leave
@@ -324,6 +358,59 @@ export default function Room() {
               }}
             />
           ))}
+        </div>
+      )}
+
+      {/* Save Session Modal */}
+      {showSaveModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl p-6 text-center max-w-sm w-full border border-gray-200 dark:border-gray-700">
+            <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Save Session Materials</h2>
+            <p className="text-gray-500 dark:text-gray-400 mb-6">
+              Select which shared pages to save for 7-day history:
+            </p>
+            <div className="space-y-3 mb-6">
+              {sharedPages.map((page) => (
+                <div key={page.id} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700 rounded-lg border border-gray-200 dark:border-gray-600">
+                  <img
+                    src={page.url}
+                    alt="page"
+                    className="w-12 h-16 object-cover rounded"
+                  />
+                  <label className="flex items-center gap-2 cursor-pointer text-sm text-gray-700 dark:text-gray-300">
+                    <input
+                      type="checkbox"
+                      defaultChecked
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSavingMaterials((prev) => [...prev, page.url])
+                        } else {
+                          setSavingMaterials((prev) => prev.filter((u) => u !== page.url))
+                        }
+                      }}
+                      className="rounded text-blue-600 focus:ring-blue-500"
+                    />
+                    Save this page
+                  </label>
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setShowSaveModal(false)}
+                className="flex-1 py-2 bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-white rounded-lg font-medium hover:bg-gray-300 dark:hover:bg-gray-600"
+              >
+                Discard All
+              </button>
+              <button
+                onClick={() => handleSaveSession(savingMaterials.length > 0 ? savingMaterials : sharedPages.map((p) => p.url))}
+                disabled={savingMaterials.length === 0}
+                className="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium disabled:opacity-50"
+              >
+                Save Selected
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -14,6 +14,9 @@ export default function Dashboard() {
           <span className="text-sm text-gray-500">
             Hello, {user?.displayName || user?.email}
           </span>
+          <Link to="/session-history" className="text-sm text-blue-600 hover:underline dark:text-blue-400">
+            History
+          </Link>
           <button
             onClick={logout}
             className="text-sm text-red-500 hover:underline"
@@ -44,7 +47,9 @@ export default function Dashboard() {
         </div>
         <div className="bg-white dark:bg-gray-800 rounded-xl shadow p-6">
           <h2 className="text-lg font-semibold mb-2 text-gray-900 dark:text-white">Session History</h2>
-          <p className="text-gray-500 text-sm">No saved sessions yet.</p>
+          <Link to="/session-history" className="text-blue-600 hover:underline dark:text-blue-400 text-sm">
+            View saved sessions →
+          </Link>
         </div>
       </main>
     </div>
