@@ -4,6 +4,8 @@ import { useAuth } from '../context/AuthContext'
 import { useRoom } from '../context/RoomContext'
 import { webrtcService } from '../services/webrtcService'
 import Whiteboard from '../components/Whiteboard'
+import PairingQR from '../components/PairingQR'
+import { pairingService } from '../services/pairingService'
 
 export default function Room() {
   const { user } = useAuth()
@@ -16,10 +18,13 @@ export default function Room() {
   const [audioMuted, setAudioMuted] = useState(false)
   const [videoOn, setVideoOn] = useState(false)
   const [callError, setCallError] = useState<string | null>(null)
+  const [showPairing, setShowPairing] = useState(false)
+  const [pairingCode, setPairingCode] = useState('')
+  const [sharedPages, setSharedPages] = useState<any[]>([])
   const localVideoRef = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
-    if (!roomId) return
+    if (!roomId || !currentRoom) return
 
     webrtcService.setCallbacks({
       onRemoteStream: (uid: string, stream: MediaStream) => {
@@ -40,7 +45,24 @@ export default function Room() {
         setTimeout(() => setCallError(null), 5000)
       },
     })
-  }, [])
+
+    // Generate pairing code for notebook camera
+    pairingService.generatePairingCode(currentRoom.roomId).then((code) => {
+      setPairingCode(code)
+    })
+
+    // Listen for shared pages from paired phones
+    const unsubscribe = pairingService.listenForSharedPages(
+      currentRoom.roomId,
+      (pages) => {
+        setSharedPages(pages)
+      }
+    )
+
+    return () => {
+      unsubscribe()
+    }
+  }, [roomId, currentRoom])
 
   const joinLobby = async () => {
     try {
@@ -94,6 +116,17 @@ export default function Room() {
     setVideoOn(newVideo)
   }
 
+  const handlePairPhone = async () => {
+    if (!currentRoom) return
+    try {
+      const code = await pairingService.generatePairingCode(currentRoom.roomId)
+      setPairingCode(code)
+      setShowPairing(true)
+    } catch (err: unknown) {
+      setCallError(err instanceof Error ? err.message : 'Failed to generate pairing code')
+    }
+  }
+
   if (!currentRoom) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
@@ -129,6 +162,12 @@ export default function Room() {
             className={`p-2 rounded-lg hover:bg-gray-700 ${videoOn ? 'text-green-400' : 'text-gray-300'}`}
           >
             {videoIcon}
+          </button>
+          <button
+            onClick={handlePairPhone}
+            className="text-blue-400 hover:text-blue-300 px-4 py-2 rounded-lg hover:bg-gray-700 font-medium"
+          >
+            📱 Pair Phone
           </button>
           <button
             onClick={leaveRoom}
@@ -261,6 +300,28 @@ export default function Room() {
               🚪
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Pairing Modal */}
+      {showPairing && pairingCode && (
+        <PairingQR code={pairingCode} roomId={currentRoom.roomId} onClose={() => setShowPairing(false)} />
+      )}
+
+      {/* Shared Pages Gallery */}
+      {sharedPages.length > 0 && (
+        <div className="absolute top-4 left-4 z-20 flex gap-2 overflow-x-auto px-4">
+          {sharedPages.map((page) => (
+            <img
+              key={page.id}
+              src={page.url}
+              alt="Shared page"
+              className="w-24 h-32 object-cover rounded-lg border-2 border-blue-500 cursor-pointer shadow-lg"
+              onClick={() => {
+                // Could add page to whiteboard here
+              }}
+            />
+          ))}
         </div>
       )}
     </div>
