@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useRoom } from '../context/RoomContext'
 import { webrtcService } from '../services/webrtcService'
+import Whiteboard from '../components/Whiteboard'
 
 export default function Room() {
   const { user } = useAuth()
@@ -219,7 +220,7 @@ export default function Room() {
             </div>
           )}
 
-          <div className="absolute inset-0 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 p-4">
+          <div className="absolute top-0 left-0 right-0 h-1/2 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 p-4 overflow-hidden">
             {webrtcService.getRemoteStreams().map(([uid]) => (
               <div key={uid} className="bg-black rounded-lg overflow-hidden relative group">
                 <video
@@ -233,6 +234,11 @@ export default function Room() {
                 </div>
               </div>
             ))}
+          </div>
+
+          {/* Whiteboard */}
+          <div className="absolute top-1/2 left-0 right-0 bottom-40 h-1/2 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-700 overflow-hidden">
+            <Whiteboard width={1200} height={800} />
           </div>
 
           <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-3 z-20">
