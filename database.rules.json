@@ -2,17 +2,10 @@
   "rules": {
     "rooms": {
       "$roomId": {
-        ".read": "auth !== null",
-        ".write": "auth !== null && (
-          data.child('hostId').val() === auth.uid ||
-          (!data.child('status').exists() || data.child('status').val() === 'active') &&
-          (
-            data.child('hostId').val() === auth.uid ||
-            data.child('participants').child(auth.uid).exists()
-          )
-        )",
+        ".read": "auth !== null && (data.child(\"hostId\").val() === auth.uid || data.child(\"participants\").child(auth.uid).exists())",
+        ".write": "auth !== null && (data.child(\"hostId\").val() === auth.uid || data.child(\"participants\").child(auth.uid).exists())",
         "status": {
-          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid"
+          ".write": "auth !== null && data.parent().child(\"hostId\").val() === auth.uid"
         },
         "participants": {
           "$uid": {
@@ -26,11 +19,11 @@
         },
         "boardState": {
           ".read": "auth !== null",
-          ".write": "auth !== null && data.parent().child('currentPresenterId').val() === auth.uid"
+          ".write": "auth !== null && data.parent().child(\"currentPresenterId\").val() === auth.uid"
         },
         "currentPresenterId": {
           ".read": "auth !== null",
-          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid"
+          ".write": "auth !== null && data.parent().child(\"hostId\").val() === auth.uid"
         },
         "sharedPages": {
           ".read": "auth !== null",
@@ -38,16 +31,26 @@
         }
       }
     },
+    "roomInvites": {
+      "$code": {
+        ".read": "auth !== null",
+        ".write": "auth !== null",
+        ".validate": "newData.hasChildren([\"roomId\", \"expiresAt\"])"
+      }
+    },
     "pairingCodes": {
       "$code": {
         ".read": "auth !== null",
         ".write": "auth !== null",
-        ".validate": "newData.hasChildren(['roomId', 'createdAt', 'expiresAt', 'used'])"
+        ".validate": "newData.hasChildren([\"roomId\", \"createdAt\", \"expiresAt\", \"used\"])"
       }
     },
     "sessions": {
-      ".read": "auth !== null",
-      ".write": "auth !== null"
+      "$sessionId": {
+        ".read": "auth !== null && (data.child(\"savedBy\").hasChildren() && data.child(\"savedBy\").hasAny([auth.uid]) && data.child(\"expiresAt\").val() > now())",
+        ".write": "auth !== null && (data.child(\"savedBy\").hasAny([auth.uid]) || data.child(\"savedBy\").hasChildren() && data.child(\"expiresAt\").val() > now())",
+        ".validate": "newData.hasChildren([\"roomId\", \"endedAt\", \"expiresAt\", \"materials\", \"savedBy\", \"durationSeconds\"])"
+      }
     }
   }
 }

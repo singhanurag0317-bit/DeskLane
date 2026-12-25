@@ -139,8 +139,10 @@ export default function Room() {
   const enterRoom = async () => {
     if (!currentRoom || !user) return
 
+    // If no stream, join without media (audio-only or no media)
+    const stream = localStream
     try {
-      await webrtcService.joinCall(currentRoom.roomId, user.uid, localStream!)
+      await webrtcService.joinCall(currentRoom.roomId, user.uid, stream!)
       setParticipants([
         {
           uid: user.uid,
@@ -149,7 +151,7 @@ export default function Room() {
           role: isHost ? 'host' : 'participant',
           isPresenter: isPresenter,
           isMuted: audioMuted,
-          hasVideo: videoOn,
+          hasVideo: false,
         },
       ])
     } catch (err: unknown) {
@@ -318,10 +320,9 @@ export default function Room() {
 
             <button
               onClick={enterRoom}
-              disabled={!localStream}
-              className="w-full mt-8 px-8 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold text-lg disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full mt-8 px-8 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold text-lg"
             >
-              {localStream ? 'Join Study Room' : 'Start Devices First'}
+              Join Study Room
             </button>
           </div>
         </div>

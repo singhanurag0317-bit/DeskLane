@@ -43,6 +43,13 @@ export async function createRoom(
   const roomRef = ref(db, `rooms/${roomId}`)
   await set(roomRef, room)
 
+  // Store invite mapping for join-by-code without exposing all rooms
+  await set(ref(db, `roomInvites/${inviteCode}`), {
+    code: inviteCode,
+    roomId,
+    expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+  })
+
   const participantRef = ref(db, `rooms/${roomId}/participants/${hostId}`)
   await set(participantRef, {
     uid: hostId,
@@ -58,17 +65,21 @@ export async function createRoom(
 }
 
 export async function getRoomByCode(code: string): Promise<Room | null> {
-  const roomsRef = ref(db, 'rooms')
-  const snapshot = await get(roomsRef)
-  if (!snapshot.exists()) return null
+  // Look up invite mapping first (secure, doesn't require reading all rooms)
+  const inviteSnapshot = await get(ref(db, `roomInvites/${code.toUpperCase()}`))
+  if (!inviteSnapshot.exists()) return null
 
-  const rooms = snapshot.val() as Record<string, Room>
-  for (const room of Object.values(rooms)) {
-    if (room.inviteCode === code.toUpperCase() && room.status === 'active') {
-      return room
-    }
-  }
-  return null
+  const inviteData = inviteSnapshot.val()
+  if (inviteData.expiresAt < Date.now()) return null
+
+  // Check room still exists and is active
+  const roomSnapshot = await get(ref(db, `rooms/${inviteData.roomId}`))
+  if (!roomSnapshot.exists()) return null
+
+  const roomData = roomSnapshot.val() as Room
+  if (roomData.status !== 'active') return null
+
+  return roomData
 }
 
 export async function joinRoom(roomId: string, uid: string, displayName: string): Promise<boolean> {

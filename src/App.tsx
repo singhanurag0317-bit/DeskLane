@@ -7,6 +7,7 @@ import CreateRoom from './pages/CreateRoom'
 import JoinRoom from './pages/JoinRoom'
 import Room from './pages/Room'
 import SessionHistory from './pages/SessionHistory'
+import PhoneCapture from './pages/PhoneCapture'
 
 export default function App() {
   const { user, loading } = useAuth()
@@ -29,6 +30,7 @@ export default function App() {
           <Route path="join-room" element={<JoinRoom />} />
           <Route path="room/:roomId" element={<Room />} />
           <Route path="session-history" element={<SessionHistory />} />
+          <Route path="phone-capture" element={<PhoneCapture />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
