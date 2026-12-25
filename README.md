@@ -41,7 +41,7 @@ cd DeskLane
 npm ci
 ```
 
-Create `.env.local` using the demo configuration in [tests/README.md](tests/README.md). Start Firebase emulators and then `npm run dev`. For any real Firebase project, configure Firebase Auth and a locked RTDB, never use permissive test-mode rules, and never enable paid Storage for this workflow. Production deployment is not included in this local setup.
+Create `.env.local` using the demo configuration in [tests/README.md](tests/README.md). Start Firebase emulators and then `npm run dev`. For any real Firebase project, configure Firebase Auth and a locked RTDB, never use permissive test-mode rules, and never enable paid Storage for this workflow. Production deployment is not included in this local setup. Use the [zero-cost deployment runbook](docs/DEPLOYMENT.md) and guarded `npm run build:release` after verifying the target project.
 
 ```bash
 npm run build
