@@ -23,17 +23,22 @@ export class SessionService {
       endedAt: Date.now(),
       durationSeconds: 3600,
       savedBy: [materials[0]?.savedBy || ''],
-      participants,
+      participants: Object.fromEntries(participants.map((p) => [p, true])),
       expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
       materials,
     }
 
     await set(sessionRef, session)
+    // Mirror to a per-user index so history reads are scoped per user
+    const uid = materials[0]?.savedBy || ''
+    if (uid) {
+      await set(ref(db, `users/${uid}/sessions/${sessionId}`), session)
+    }
     return sessionId
   }
 
   async getUserSessions(uid: string): Promise<SessionSnapshot[]> {
-    const snapshot = await get(ref(db, `sessions`))
+    const snapshot = await get(ref(db, `users/${uid}/sessions`))
     if (!snapshot.exists()) return []
 
     const allSessions: SessionSnapshot[] = Object.entries(snapshot.val() as Record<string, unknown>).map(([id, val]) => {
@@ -46,16 +51,16 @@ export class SessionService {
         endedAt: v.endedAt as number,
         durationSeconds: v.durationSeconds as number,
         savedBy: v.savedBy as string[],
-        participants: v.participants as string[],
+        participants: v.participants as Record<string, true>,
         expiresAt: v.expiresAt as number,
         materials: v.materials as SessionSnapshot['materials'],
       }
     })
 
-    // Filter: user is in savedBy, and not expired
+    // Filter: user is an eligible participant, and not expired
     const now = Date.now()
     return allSessions.filter(
-      (s) => s.participants.includes(uid) && s.expiresAt > now
+      (s) => !!s.participants[uid] && s.expiresAt > now
     )
   }
 
@@ -69,7 +74,7 @@ export class SessionService {
     uid: string,
     callback: (sessions: SessionSnapshot[]) => void
   ): () => void {
-    const sessionsRef = ref(db, `sessions`)
+    const sessionsRef = ref(db, `users/${uid}/sessions`)
     onValue(sessionsRef, (snapshot) => {
       const data = snapshot.val()
       if (!data) {
@@ -88,11 +93,11 @@ export class SessionService {
           endedAt: v.endedAt as number,
           durationSeconds: v.durationSeconds as number,
           savedBy: v.savedBy as string[],
-        participants: v.participants as string[],
+        participants: v.participants as Record<string, true>,
           expiresAt: v.expiresAt as number,
           materials: v.materials as SessionSnapshot['materials'],
         }
-      }).filter((s) => s.participants.includes(uid) && s.expiresAt > now)
+      }).filter((s) => !!s.participants[uid] && s.expiresAt > now)
 
       callback(sessions)
     })
@@ -103,7 +108,7 @@ export class SessionService {
   async deleteSession(sessionId: string, uid: string): Promise<void> {
     const session = await this.getSession(sessionId)
     if (!session) return
-    if (!session.participants.includes(uid)) return
+    if (!session.participants || !session.participants[uid]) return
 
     await remove(ref(db, `sessions/${sessionId}`))
   }

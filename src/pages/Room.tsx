@@ -147,7 +147,7 @@ export default function Room() {
     // If no stream, join without media (audio-only or no media)
     const stream = localStream
     try {
-      await webrtcService.joinCall(currentRoom.roomId, user.uid, stream!)
+      await webrtcService.joinCall(currentRoom.roomId, user.uid, stream ?? (await webrtcService.initLocalMedia({ video: false, audio: true })))
       setParticipants([
         {
           uid: user.uid,
@@ -399,7 +399,7 @@ export default function Room() {
 
       {/* Pairing Modal */}
       {showPairing && pairingCode && (
-        <PairingQR code={pairingCode} roomId={currentRoom.roomId} onClose={() => setShowPairing(false)} />
+        <PairingQR code={pairingCode} onClose={() => setShowPairing(false)} />
       )}
 
       {/* Shared Pages Gallery */}

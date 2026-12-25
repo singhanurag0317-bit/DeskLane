@@ -64,7 +64,7 @@ export interface SessionSnapshot {
   endedAt: number
   durationSeconds: number
   savedBy: string[]
-  participants: string[]
+  participants: Record<string, true>
   expiresAt: number
   materials: {
     type: 'boardSnapshot' | 'solvedAnswer' | 'sharedResource'

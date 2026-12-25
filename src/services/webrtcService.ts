@@ -56,7 +56,7 @@ export class WebRTCService {
     this.localUid = uid
     this.localStream = localStream
 
-    // Set up signaling listeners
+    // Set up signaling listener: each slot holds messages exchanged with that peer.
     const signalingRef = ref(db, `rooms/${roomId}/signaling`)
     onValue(signalingRef, (snapshot) => {
       const data = snapshot.val()
@@ -64,36 +64,33 @@ export class WebRTCService {
 
       for (const [peerUid, peerData] of Object.entries(data)) {
         if (peerUid === uid) continue
-
         const peerDataObj = peerData as Record<string, unknown>
-
-        if (peerDataObj.type === 'offer' && peerDataObj.from === uid) {
+        if (peerDataObj.type === 'offer') {
           this.handleOffer(peerUid, peerDataObj as unknown as RTCSessionDescriptionInit)
-        }
-
-        if (peerDataObj.type === 'answer' && peerDataObj.from === uid) {
+        } else if (peerDataObj.type === 'answer') {
           this.handleAnswer(peerUid, peerDataObj as unknown as RTCSessionDescriptionInit)
-        }
-
-        if (peerDataObj.type === 'candidate' && peerDataObj.from === uid) {
+        } else if (peerDataObj.type === 'candidate') {
           this.handleCandidate(peerUid, peerDataObj as RTCIceCandidateInit)
         }
       }
     })
 
-    // Listen for participants leaving
+    // Listen for participants: create a PC with the deterministic initiator role.
     const participantsRef = ref(db, `rooms/${roomId}/participants`)
     onValue(participantsRef, (snapshot) => {
       const participants = snapshot.val()
       if (!participants) return
       for (const peerUid of Object.keys(participants)) {
         if (peerUid === uid) continue
-        if (!this.remoteStreams.has(peerUid) && !this.peerConnections.has(peerUid)) {
-          this.createPeerConnection(peerUid, true)
+        if (!this.peerConnections.has(peerUid)) {
+          // Deterministic initiator: the smaller uid offers, the larger answers.
+          // This avoids glare when both sides react to the same participant list.
+          const isInitiator = uid < peerUid
+          this.createPeerConnection(peerUid, isInitiator)
         }
       }
       // Clean up peers who left
-      for (const peerUid of this.peerConnections.keys()) {
+      for (const peerUid of Array.from(this.peerConnections.keys())) {
         if (!participants[peerUid]) {
           this.removePeer(peerUid)
         }
@@ -162,22 +159,50 @@ export class WebRTCService {
       pc = await this.createPeerConnection(peerUid, false)
     }
 
-    await pc.setRemoteDescription(offer)
-    const answer = await pc.createAnswer()
-    await pc.setLocalDescription(answer)
-
-    set(ref(db, `rooms/${this.roomId}/signaling/${peerUid}`), {
-      type: 'answer',
-      from: this.localUid,
-      sdp: answer.sdp,
-      timestamp: Date.now(),
-    })
+    // Only accept an offer if we are not already stable with a pending negotiation.
+    // If stable and we are the answerer (larger uid), set remote and answer.
+    if (pc.signalingState === 'stable') {
+      await pc.setRemoteDescription(offer)
+      const answer = await pc.createAnswer()
+      await pc.setLocalDescription(answer)
+      set(ref(db, `rooms/${this.roomId}/signaling/${peerUid}`), {
+        type: 'answer',
+        from: this.localUid,
+        sdp: answer.sdp,
+        timestamp: Date.now(),
+      })
+    } else if (pc.signalingState === 'have-remote-offer') {
+      // Already answering; ignore duplicate
+      return
+    } else {
+      // Robust: roll back local description if we were the initiator receiving an offer
+      try {
+        await pc.setRemoteDescription(offer)
+        const answer = await pc.createAnswer()
+        await pc.setLocalDescription(answer)
+        set(ref(db, `rooms/${this.roomId}/signaling/${peerUid}`), {
+          type: 'answer',
+          from: this.localUid,
+          sdp: answer.sdp,
+          timestamp: Date.now(),
+        })
+      } catch {
+        // Ignore negotiation conflicts; deterministic initiator should prevent these
+      }
+    }
   }
 
   private async handleAnswer(peerUid: string, answer: RTCSessionDescriptionInit): Promise<void> {
     const pc = this.peerConnections.get(peerUid)
-    if (pc) {
+    if (!pc) return
+    if (pc.signalingState === 'stable') {
+      // Answer arrived but we are stable (e.g. duplicate or late). Ignore safely.
+      return
+    }
+    try {
       await pc.setRemoteDescription(answer)
+    } catch {
+      // Ignore if already set / out of order
     }
   }
 

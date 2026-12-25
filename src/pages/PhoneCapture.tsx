@@ -59,6 +59,12 @@ export default function PhoneCapture() {
     const video = videoRef.current
     if (!video) return
 
+    // Wait for the video element to report real dimensions (metadata loaded)
+    if (!video.videoWidth || !video.videoHeight) {
+      setError('Camera not ready. Please wait a moment and try again.')
+      return
+    }
+
     const canvas = canvasRef.current
     canvas.width = video.videoWidth
     canvas.height = video.videoHeight
@@ -85,6 +91,8 @@ export default function PhoneCapture() {
         uploadedAt: Date.now(),
         perspectiveCorrected: false,
       })
+      // Mark the pairing code used so it cannot be reused
+      await pairingService.markCodeUsed(code)
     } catch {
       setError('Failed to upload photo')
     }

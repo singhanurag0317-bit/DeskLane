@@ -2,54 +2,76 @@
   "rules": {
     "rooms": {
       "$roomId": {
-        ".read": "auth !== null && (data.child(\"hostId\").val() === auth.uid || data.child(\"participants\").child(auth.uid).exists())",
-        ".write": "auth !== null && (data.child(\"hostId\").val() === auth.uid || data.child(\"participants\").child(auth.uid).exists())",
+        ".read": "auth !== null && (data.child('hostId').val() === auth.uid || data.child('participants').child(auth.uid).exists())",
+        ".write": "auth !== null && data.val() === null && newData.child('hostId').val() === auth.uid",
         "status": {
-          ".write": "auth !== null && data.parent().child(\"hostId\").val() === auth.uid"
+          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid",
+          ".validate": "newData.isString() && newData.val() !== ''"
+        },
+        "hostId": {
+          ".write": "auth !== null && data.child('hostId').val() === auth.uid && newData.val() === auth.uid"
+        },
+        "currentPresenterId": {
+          ".read": "auth !== null",
+          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid"
+        },
+        "participantCount": {
+          ".read": "auth !== null",
+          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid",
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 6"
         },
         "participants": {
           "$uid": {
             ".read": "auth !== null",
-            ".write": "auth !== null && auth.uid === $uid"
+            ".write": "auth !== null && (data.parent().parent().child('hostId').val() === auth.uid || (auth.uid === $uid && data.parent().parent().child('status').val() === 'active'))",
+            ".validate": "newData.hasChildren(['uid','displayName','joinedAt','role','isPresenter','isMuted','hasVideo'])"
           }
-        },
-        "participantCount": {
-          ".read": "auth !== null",
-          ".write": "auth !== null"
         },
         "boardState": {
           ".read": "auth !== null",
-          ".write": "auth !== null && data.parent().child(\"currentPresenterId\").val() === auth.uid"
-        },
-        "currentPresenterId": {
-          ".read": "auth !== null",
-          ".write": "auth !== null && data.parent().child(\"hostId\").val() === auth.uid"
+          ".write": "auth !== null && data.parent().child('currentPresenterId').val() === auth.uid"
         },
         "sharedPages": {
-          ".read": "auth !== null",
-          ".write": "auth !== null"
+          "$pageId": {
+            ".read": "auth !== null && (data.parent().parent().child('hostId').val() === auth.uid || data.parent().parent().child('participants').child(auth.uid).exists())",
+            ".write": "auth !== null && data.parent().parent().child('hostId').val() === auth.uid",
+            ".validate": "newData.hasChildren(['url','roomId'])"
+          }
         }
       }
     },
     "roomInvites": {
       "$code": {
-        ".read": "auth !== null",
-        ".write": "auth !== null",
-        ".validate": "newData.hasChildren([\"roomId\", \"expiresAt\"])"
+        ".read": "auth !== null && data.child('expiresAt').val() > now",
+        ".write": "auth !== null && newData.child('roomId').val() === data.parent().child('roomId').val() && data.child('expiresAt').val() < now",
+        ".validate": "newData.hasChildren(['roomId','expiresAt']) && newData.child('expiresAt').isNumber()"
       }
     },
     "pairingCodes": {
       "$code": {
         ".read": "auth !== null",
-        ".write": "auth !== null",
-        ".validate": "newData.hasChildren([\"roomId\", \"createdAt\", \"expiresAt\", \"used\"])"
+        ".write": "auth !== null && (data.val() === null || newData.isBoolean() || (data.child('roomId').val() === newData.child('roomId').val() && data.child('createdAt').val() === newData.child('createdAt').val() && data.child('expiresAt').val() === newData.child('expiresAt').val()))",
+        ".validate": "newData.hasChildren(['roomId','createdAt','expiresAt','used']) && newData.child('expiresAt').isNumber()"
       }
     },
     "sessions": {
       "$sessionId": {
-        ".read": "auth !== null && data.child(\"expiresAt\").val() > now() && data.child(\"participants\").hasChild(auth.uid)",
-        ".write": "auth !== null && data.child(\"expiresAt\").val() > now() && data.child(\"participants\").hasChild(auth.uid)",
-        ".validate": "newData.hasChildren([\"roomId\", \"endedAt\", \"expiresAt\", \"materials\", \"savedBy\", \"participants\", \"durationSeconds\"])"
+        ".read": "auth !== null && data.child('expiresAt').val() > now && data.child('participants').hasChild(auth.uid)",
+        ".write": "auth !== null && (newData.child('participants').hasChild(auth.uid) || newData.child('savedBy').hasChild(auth.uid)) && newData.child('expiresAt').val() > now",
+        ".validate": "newData.hasChildren(['roomId','endedAt','expiresAt','materials','savedBy','participants','durationSeconds']) && newData.child('expiresAt').val() > now"
+      }
+    },
+    "users": {
+      "$uid": {
+        ".read": "auth !== null && auth.uid === $uid",
+        ".write": "auth !== null && auth.uid === $uid",
+        "sessions": {
+          "$sessionId": {
+            ".read": "auth !== null && auth.uid === $uid",
+            ".write": "auth !== null && auth.uid === $uid",
+            ".validate": "newData.hasChildren(['roomId','endedAt','expiresAt','materials','savedBy','participants','durationSeconds'])"
+          }
+        }
       }
     }
   }

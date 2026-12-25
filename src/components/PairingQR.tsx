@@ -2,11 +2,10 @@ import { QRCodeSVG } from 'qrcode.react'
 
 interface PairingQRProps {
   code: string
-  roomId: string
   onClose: () => void
 }
 
-export default function PairingQR({ code, roomId, onClose }: PairingQRProps) {
+export default function PairingQR({ code, onClose }: PairingQRProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
       <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl p-8 text-center max-w-sm w-full border border-gray-200 dark:border-gray-700">
@@ -23,7 +22,7 @@ export default function PairingQR({ code, roomId, onClose }: PairingQRProps) {
 
         <div className="bg-white p-4 rounded-lg mb-6 shadow-md inline-block">
           <QRCodeSVG
-            value={JSON.stringify({ roomId, code })}
+            value={`${window.location.origin}/phone-capture?code=${encodeURIComponent(code)}`}
             size={200}
             level="H"
             style={{ width: '200px', height: '200px' }}
