@@ -1,16 +1,17 @@
-import { ref,set,get,onValue,update } from 'firebase/database'
+import { ref,set,get,onValue,update,serverTimestamp } from 'firebase/database'
 import { db } from '../lib/firebase'
+import { getServerNow, DEADLINE_SAFETY_MS } from '../lib/serverClock'
 export interface PairingCode {roomId:string;ownerUid:string;createdAt:number;expiresAt:number;used:boolean}
 export interface SharedPage {id:string;roomId:string;url:string;uploadedBy:string;uploadedAt:number;pairingCode:string}
 export class PairingService {
   async generatePairingCode(roomId:string,ownerUid:string){
-    const code=crypto.randomUUID(),createdAt=Date.now()
-    await set(ref(db,`pairingCodes/${code}`),{roomId,ownerUid,createdAt,expiresAt:createdAt+600000,used:false})
+    const code=crypto.randomUUID(),createdAt=await getServerNow()
+    await set(ref(db,`pairingCodes/${code}`),{roomId,ownerUid,createdAt,expiresAt:createdAt+600000-DEADLINE_SAFETY_MS,used:false})
     return code
   }
   async validatePairingCode(code:string):Promise<PairingCode|null>{
     if(!/^[a-f0-9-]{36}$/.test(code))return null
-    try{const snap=await get(ref(db,`pairingCodes/${code}`));const data=snap.val() as PairingCode|null;return data&&!data.used&&data.expiresAt>Date.now()?data:null}catch{return null}
+    try{const snap=await get(ref(db,`pairingCodes/${code}`));const data=snap.val() as PairingCode|null;return data&&!data.used?data:null}catch{return null}
   }
   async sharePage(code:string,uid:string,url:string){
     const pairing=await this.validatePairingCode(code)
@@ -19,7 +20,7 @@ export class PairingService {
       const pageId=String(i)
       try{
         await update(ref(db),{
-          [`rooms/${pairing.roomId}/sharedPages/${pageId}`]:{roomId:pairing.roomId,url,uploadedBy:uid,uploadedAt:Date.now(),pairingCode:code},
+          [`rooms/${pairing.roomId}/sharedPages/${pageId}`]:{roomId:pairing.roomId,url,uploadedBy:uid,uploadedAt:serverTimestamp(),pairingCode:code},
           [`pairingCodes/${code}/used`]:true,
           [`pairingCodes/${code}/usedBy`]:uid,
           [`pairingCodes/${code}/pageId`]:pageId,

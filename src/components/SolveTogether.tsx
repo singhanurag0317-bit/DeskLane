@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { ref, onValue, set, serverTimestamp } from 'firebase/database'
 import { db } from '../lib/firebase'
+import { getServerNow, DEADLINE_SAFETY_MS } from '../lib/serverClock'
 import { useAuth } from '../context/useAuth'
 import { useServerClock } from '../hooks/useServerClock'
 
@@ -27,7 +28,7 @@ export default function SolveTogether({roomId,isHost}:{roomId:string;isHost:bool
   const remaining=round?Math.max(0,Math.ceil((round.endsAt-now)/1000)):0
   const active=!!round&&!revealed&&remaining>0
   const start=async()=>{
-    try{await set(ref(db,`rooms/${roomId}/solveTogether`),{id:crypto.randomUUID(),endsAt:Math.floor(now+600000),revealed:false});setAnswers({});setOwn(null);setAnswer('');setError('')}catch{setError('Cannot start round')}
+    try{await set(ref(db,`rooms/${roomId}/solveTogether`),{id:crypto.randomUUID(),endsAt:Math.floor(await getServerNow()+600000-DEADLINE_SAFETY_MS),revealed:false});setAnswers({});setOwn(null);setAnswer('');setError('')}catch{setError('Cannot start round')}
   }
   const submit=async()=>{
     if(!id||!user||!answer.trim())return

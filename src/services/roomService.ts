@@ -1,5 +1,6 @@
 import { ref, get, update, serverTimestamp } from 'firebase/database'
 import { db } from '../lib/firebase'
+import { getServerNow, DEADLINE_SAFETY_MS } from '../lib/serverClock'
 import { isStaleMember } from '../utils/stability'
 import type { Room, RoomParticipant } from '../types'
 
@@ -21,9 +22,9 @@ export async function createRoom(hostId: string, hostName: string, data: {
   name: string; subject: string; description: string; studyMode: string; sessionDuration: number
 }): Promise<{ roomId: string; inviteCode: string }> {
   const roomId = crypto.randomUUID()
-  const createdAt = Date.now()
+  const createdAt = await getServerNow()
   const inviteCode = generateInviteCode()
-  const expiresAt = createdAt + 24 * 60 * 60 * 1000
+  const expiresAt = createdAt + 24 * 60 * 60 * 1000 - DEADLINE_SAFETY_MS
   const room: Room = {
     ...data, roomId, hostId, participantLimit: MAX_PARTICIPANTS, theme: 'light',
     boardBackground: 'white', status: 'active', createdAt, endedAt: null,
@@ -42,7 +43,7 @@ export async function createRoom(hostId: string, hostName: string, data: {
 export async function getRoomByCode(code: string): Promise<string | null> {
   try {
     const snap = await get(ref(db, `roomInvites/${code.trim().toUpperCase()}`))
-    if (!snap.exists() || snap.val().expiresAt <= Date.now()) return null
+    if (!snap.exists()) return null // Firebase enforces expiry at read time.
     return snap.val().roomId
   } catch { return null }
 }
@@ -53,10 +54,11 @@ export async function joinRoom(roomId: string, uid: string, displayName: string,
   if (!inviteCode || !/^[A-Z0-9]{6}$/.test(inviteCode)) return false
   // Each atomically claimed slot has a single immutable owner. No outsider
   // needs to read member identities or the entire participant collection.
+  const joinedAt = await getServerNow()
   for (let i = 1; i < MAX_PARTICIPANTS; i++) {
     const slot = String(i)
     const member: RoomParticipant & {inviteCode: string} = {
-      uid, displayName, joinedAt: Date.now(), role: 'participant',
+      uid, displayName, joinedAt, role: 'participant',
       isPresenter: false, isMuted: false, hasVideo: false, slot, inviteCode
     }
     try {
@@ -99,7 +101,7 @@ export async function reapStaleGuests(roomId:string,hostId:string,now:number){
 export const leaveRoom = removeMember
 export const removeParticipant = removeMember
 export async function endRoom(roomId: string): Promise<void> {
-  await update(ref(db, `rooms/${roomId}`), {status: 'closed', endedAt: Date.now(), sharedPages: null, boardState: null})
+  await update(ref(db, `rooms/${roomId}`), {status: 'closed', endedAt: serverTimestamp(), sharedPages: null, boardState: null})
 }
 export async function setPresenter(roomId: string, targetUid: string): Promise<void> {
   await update(ref(db, `rooms/${roomId}`), {currentPresenterId: targetUid})
