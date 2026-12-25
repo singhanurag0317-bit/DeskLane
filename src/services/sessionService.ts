@@ -16,12 +16,20 @@ export class SessionService {
     const sessionRef = push(ref(db, `sessions`))
     const sessionId = sessionRef.key!
 
+    // Measure actual session duration from the room's creation time (server-ish clock)
+    // to the moment of saving, instead of a hard-coded value.
+    const roomSnap = await get(ref(db, `rooms/${roomId}`))
+    const roomData = roomSnap.exists() ? roomSnap.val() as { createdAt?: number } : null
+    const startedAt = roomData?.createdAt ?? Date.now()
+    const endedAt = Date.now()
+    const durationSeconds = Math.max(0, Math.round((endedAt - startedAt) / 1000))
+
     const session: SessionSnapshot = {
       sessionId,
       roomId,
-      startedAt: Date.now() - 3600000, // approximate start (1 hour ago)
-      endedAt: Date.now(),
-      durationSeconds: 3600,
+      startedAt,
+      endedAt,
+      durationSeconds,
       savedBy: [materials[0]?.savedBy || ''],
       participants: Object.fromEntries(participants.map((p) => [p, true])),
       expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
