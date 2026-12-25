@@ -1,9 +1,6 @@
-import assert from 'node:assert/strict'
+import {emulatorUser} from './emulator-auth.mjs'
 const BASE='http://127.0.0.1:9000', NS='demo-desklane-default-rtdb', now=Date.now()
-async function user(role) {
-  const res=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake-api-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:role+'@example.test',password:'AuditTest123!',returnSecureToken:true})})
-  const u=await res.json(); assert.ok(u.localId,JSON.stringify(u)); return {uid:u.localId,token:u.idToken}
-}
+async function user(role){return emulatorUser('g1-'+role+'@example.test')}
 async function db(path,u,method='GET',value){
   const res=await fetch(BASE+'/'+path+'.json?ns='+NS+'&auth='+encodeURIComponent(u.token),{method,headers:{'Content-Type':'application/json'},body:method==='GET'||value===undefined?undefined:JSON.stringify(value)})
   return {status:res.status,data:await res.json()}

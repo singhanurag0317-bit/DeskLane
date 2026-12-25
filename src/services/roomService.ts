@@ -1,5 +1,6 @@
-import { ref, get, update } from 'firebase/database'
+import { ref, get, update, serverTimestamp } from 'firebase/database'
 import { db } from '../lib/firebase'
+import { isStaleMember } from '../utils/stability'
 import type { Room, RoomParticipant } from '../types'
 
 const MAX_PARTICIPANTS = 6
@@ -31,7 +32,7 @@ export async function createRoom(hostId: string, hostName: string, data: {
   const host: RoomParticipant = {uid: hostId, displayName: hostName, joinedAt: createdAt,
     role: 'host', isPresenter: true, isMuted: false, hasVideo: false, slot: '0'}
   await update(ref(db), {
-    [`rooms/${roomId}`]: {...room, participants: {[hostId]: host}, slots: {'0': hostId}},
+    [`rooms/${roomId}`]: {...room, participants: {[hostId]: {...host,lastSeenAt:serverTimestamp()}}, slots: {'0': hostId}},
     [`roomInvites/${inviteCode}`]: {roomId, expiresAt},
     [`userRooms/${hostId}/${roomId}`]: true,
   })
@@ -60,7 +61,7 @@ export async function joinRoom(roomId: string, uid: string, displayName: string,
     }
     try {
       await update(ref(db), {
-        [`rooms/${roomId}/participants/${uid}`]: member,
+        [`rooms/${roomId}/participants/${uid}`]: {...member,lastSeenAt:serverTimestamp()},
         [`rooms/${roomId}/slots/${slot}`]: uid,
         [`userRooms/${uid}/${roomId}`]: true,
       })
@@ -72,18 +73,28 @@ export async function joinRoom(roomId: string, uid: string, displayName: string,
   return false
 }
 
-async function removeMember(roomId: string, uid: string): Promise<void> {
+async function removeMember(roomId: string, uid: string, staleAt?:number): Promise<void> {
   const roomRef = ref(db, `rooms/${roomId}`)
   const [hostSnap,memberSnap,presenterSnap]=await Promise.all([get(ref(db,`rooms/${roomId}/hostId`)),get(ref(db,`rooms/${roomId}/participants/${uid}`)),get(ref(db,`rooms/${roomId}/currentPresenterId`))])
   const hostId=hostSnap.val() as string
   if (hostId === uid) { await endRoom(roomId); return }
   const member = memberSnap.val() as RoomParticipant | undefined
   if (!member) return
-  const writes: Record<string, string | null> = {
+  const writes: Record<string, unknown> = {
     [`participants/${uid}`]: null, [`slots/${member.slot}`]: null,
   }
   if (presenterSnap.val() === uid) writes.currentPresenterId = hostId
+  if(staleAt!==undefined){
+    if(member.lastSeenAt!==staleAt)return
+    writes[`staleReaps/${uid}`]={expectedLastSeen:staleAt,reapedAt:serverTimestamp()}
+  }
   await update(roomRef, writes)
+}
+export async function reapStaleGuests(roomId:string,hostId:string,now:number){
+  const snap=await get(ref(db,`rooms/${roomId}/participants`))
+  const members=Object.values(snap.val()||{}) as RoomParticipant[]
+  await Promise.allSettled(members.filter(p=>p.uid!==hostId&&isStaleMember(p.lastSeenAt,now))
+    .map(p=>removeMember(roomId,p.uid,p.lastSeenAt)))
 }
 export const leaveRoom = removeMember
 export const removeParticipant = removeMember

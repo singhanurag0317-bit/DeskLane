@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react'
 import { ref, onValue, set, serverTimestamp } from 'firebase/database'
 import { db } from '../lib/firebase'
-import { useAuth } from '../context/AuthContext'
-import { useServerClock } from './SharedTimer'
+import { useAuth } from '../context/useAuth'
+import { useServerClock } from '../hooks/useServerClock'
 
 type Round={id:string;endsAt:number;revealed:boolean}
 type Answer={answer:string;displayName:string;submittedAt:number}

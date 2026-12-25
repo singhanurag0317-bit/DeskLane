@@ -1,21 +1,17 @@
 import { useState, useEffect } from 'react'
 import { ref, onValue, set } from 'firebase/database'
 import { db } from '../lib/firebase'
+import { useServerClock } from '../hooks/useServerClock'
+import { remainingTime } from '../utils/stability'
 
 type Timer = {mode:'none'|'pomodoro'|'break';remainingMs:number;endsAt:number}
 const empty:Timer={mode:'none',remainingMs:0,endsAt:0}
-export function useServerClock(){
-  const [offset,setOffset]=useState(0),[now,setNow]=useState(Date.now())
-  useEffect(()=>onValue(ref(db,'.info/serverTimeOffset'),s=>setOffset(s.val()||0)),[])
-  useEffect(()=>{const t=setInterval(()=>setNow(Date.now()),200);return()=>clearInterval(t)},[])
-  return now+offset
-}
 export default function SharedTimer({roomId,isHost}:{roomId:string;isHost:boolean}){
   const [timer,setTimer]=useState<Timer>(empty)
   const [error,setError]=useState('')
   const now=useServerClock()
   useEffect(()=>onValue(ref(db,`rooms/${roomId}/timer`),s=>setTimer(s.val()||empty),()=>setError('Timer unavailable')), [roomId])
-  const remaining=Math.max(0,timer.endsAt?timer.endsAt-now:timer.remainingMs)
+  const remaining=remainingTime(timer.endsAt,timer.remainingMs,now)
   const timeLeft=Math.ceil(remaining/1000)
   const running=timer.endsAt>now
   const write=async(value:Timer)=>{try{await set(ref(db,`rooms/${roomId}/timer`),value);setError('')}catch{setError('Timer change denied')}}

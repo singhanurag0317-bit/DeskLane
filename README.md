@@ -1,179 +1,64 @@
-# DeskLane
+# DeskLane — Different places. One desk.
 
-**Different places. One desk.**
+A real-time study workspace for university students, built by Anurag Singh (B.Tech CSE, GLA University, 2028). Small private study rooms bring together calls, a collaborative whiteboard, chat, shared Pomodoro, independent problem solving, and a phone-to-board notebook workflow.
 
-A real-time collaborative study platform for university students — built as a flagship portfolio project by Anurag Singh (B.Tech CSE, GLA University, Class of 2028).
+## What makes DeskLane different
 
-## 🎯 What It Does
+A student can pair a phone with a short-lived QR link, capture and preview a notebook page, share it into the room, annotate it on the board, and save the selected annotated page. Original room participants can reopen the saved material for seven days, even if they left before it was saved.
 
-DeskLane lets small study groups (up to 6) meet in private virtual rooms to:
-- **Talk** — Audio/video calls with lobby device check
-- **Draw together** — Fixed-canvas whiteboard, presenter-only drawing
-- **Share handwritten notes** — Pair your phone via QR code, capture pages, share to board
-- **Chat** — Group text chat during sessions
-- **Timebox study** — Shared Pomodoro timer
-- **Solve problems** — Timed question rounds with answer reveal
-- **Save work** — Session snapshots with 7-day history
+## Stack and architecture
 
-## 🛠 Tech Stack
+React, TypeScript, Vite, Tailwind CSS; Firebase Authentication and Realtime Database (RTDB); WebRTC mesh; QRCode React. The application does **not** use Cloud Storage for notebooks: compressed, bounded JPEGs are stored privately in RTDB. Legacy bucket rules deny read/write. No paid service is required for the local demo.
 
-| Layer | Technology |
-|-------|-----------|
-| Frontend | React 19 + TypeScript + Vite |
-| Styling | Tailwind CSS v4 |
-| Auth | Firebase Auth (Email/Password + Google) |
-| Database | Firebase Realtime Database |
-| Storage | Firebase Storage |
-| Real-time calls | WebRTC (mesh, ≤6 peers) + Firebase RTDB signaling |
-| QR codes | qrcode.react |
-| Deployment | Firebase Hosting / Vercel |
+```mermaid
+flowchart LR
+  A[Authenticated browser] --> B[Firebase Auth]
+  C[Phone browser] --> B
+  A --> D[RTDB rules]
+  C --> D
+  D --> E[Rooms: 6 atomic seats]
+  D --> F[Private signal mailboxes]
+  D --> G[Notebook page + single-use pairing]
+  D --> H[Membership index + canonical snapshots]
+  A <-->|Audio/video WebRTC| I[Other browser]
+  I --> D
+```
 
-## 🚀 Quick Start
+- An atomic multi-location write links each member to a single fixed seat (host + five guests), validates invites, and records immutable original membership.
+- Each WebRTC connection has a session-scoped addressed signaling mailbox. Peers exchange queued messages, not overwriting one shared signal slot. Removal/closure tears down peer connections. Verified-email claims are required by backend rules.
+- Heartbeats update server time every ten seconds while the room is open. An online host reclaims guests absent for at least 60 seconds through an atomic rule-checked stale lease. A brief interruption or refresh retains membership; refresh after eviction requires a valid invite.
+- Shared timers and rounds use authoritative deadlines. Answers are private until the host reveals; a guest cannot submit twice or after the deadline.
+- Notebook sharing consumes a high-entropy single-use token and creates a page atomically. A paired phone can upload only, not read private room content. Up to eight compressed JPEGs per room.
+- The history index contains discovery metadata, not duplicate images. Each saver can create one immutable snapshot per room. Server rules authorize original participants and enforce seven-day access expiry. The saver can delete; live unselected content is removed on room closure.
 
-### Prerequisites
-- Node.js 18+
-- Firebase project (free Spark plan)
+## Local development
 
-### 1. Clone & Install
+Prerequisites: Node 24, Java 21 (for Firebase CLI 14 emulator), Python 3.12 + Playwright/Chromium for browser QA. Use an isolated **demo-desklane** project for automated testing.
+
 ```bash
 git clone https://github.com/singhanurag0317-bit/DeskLane.git
 cd DeskLane
-npm install
+npm ci
 ```
 
-### 2. Configure Firebase
-Create `.env.local` in the project root:
+Create `.env.local` using the demo configuration in [tests/README.md](tests/README.md). Start Firebase emulators and then `npm run dev`. For any real Firebase project, configure Firebase Auth and a locked RTDB, never use permissive test-mode rules, and never enable paid Storage for this workflow. Production deployment is not included in this local setup.
 
-```env
-VITE_FIREBASE_API_KEY=your_api_key
-VITE_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
-VITE_FIREBASE_DATABASE_URL=https://your_project-default-rtdb.firebaseio.com
-VITE_FIREBASE_PROJECT_ID=your_project_id
-VITE_FIREBASE_STORAGE_BUCKET=your_project.appspot.com
-VITE_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
-VITE_FIREBASE_APP_ID=your_app_id
-```
-
-Get these from **Firebase Console → Project Settings → General → Your apps → Web app config**.
-
-### 3. Set Up Firebase Services
-1. **Authentication**: Enable Email/Password and Google sign-in
-2. **Realtime Database**: Create in test mode
-3. **Storage**: Create bucket
-4. **Deploy rules**:
-   ```bash
-   npm install -g firebase-tools
-   firebase login
-   firebase init
-   firebase deploy --only database,storage
-   ```
-
-### 4. Run Locally
-```bash
-npm run dev
-```
-Open `http://localhost:5173`
-
-### 5. Build for Production
 ```bash
 npm run build
+npm run lint
+npm test
 ```
 
-## 📁 Project Structure
+[Regression tests and local TURN setup](tests/README.md) cover real UI room creation, invite joining, authorization, media, whiteboard, timers, round reveal, phone capture, saved history, capacity and reconnect. GitHub Actions runs isolated emulator and browser suites; no deployment or real credentials are part of CI.
 
-```
-src/
-├── App.tsx              # Routing
-├── main.tsx             # Entry point (AuthProvider + RoomProvider)
-├── components/
-│   ├── Chat.tsx         # Group text chat
-│   ├── PairingQR.tsx    # Phone pairing QR code modal
-│   ├── ProtectedRoute.tsx # Auth route guard
-│   ├── SharedTimer.tsx  # Shared Pomodoro timer
-│   ├── SolveTogether.tsx# Timed question rounds
-│   └── Whiteboard.tsx   # Fixed-canvas presenter whiteboard
-├── context/
-│   ├── AuthContext.tsx  # Firebase Auth state
-│   └── RoomContext.tsx  # Room state (host, presenter, participants)
-├── lib/
-│   └── firebase.ts      # Firebase SDK initialization
-├── pages/
-│   ├── Auth.tsx         # Login / Sign up
-│   ├── CreateRoom.tsx   # Create study room
-│   ├── Dashboard.tsx    # User dashboard
-│   ├── JoinRoom.tsx     # Join by invite code
-│   ├── Room.tsx         # Live study room (call + whiteboard + sidebar)
-│   └── SessionHistory.tsx # 7-day session history
-├── services/
-│   ├── chatService.ts   # Chat messages via RTDB
-│   ├── pairingService.ts# Phone pairing codes + shared pages
-│   ├── roomService.ts   # Room CRUD + participant management
-│   ├── sessionService.ts# Session snapshots + history
-│   └── webrtcService.ts # WebRTC mesh signaling
-└── types/
-    └── index.ts         # TypeScript interfaces
-```
+## Known limits and release checklist
 
-## 🔒 Security Rules
+- The local browser tests use synthetic verified-email accounts, fake cameras and a local TURN relay. A real HTTPS phone and real cross-network calling still require physical device checks, real Google sign-in/email delivery verification, and a privacy-preserving TURN strategy if direct STUN fails.
+- A host who closes their tab without ending the room does not automatically close it for everyone; room invites and live data access expire after 24 hours. Guest seat cleanup runs while an authorized host is online. This avoids an expensive always-on backend but is not a guaranteed background scheduler.
+- Bounded image size/pages reduce RTDB usage, but free-tier storage/bandwidth are finite. Unsaved live pages and ink are purged on room closure; expired snapshot access is denied server-side. Automatic physical purge of all expired saved copies is separate and not guaranteed without a scheduled authorized cleanup service.
+- Existing older records without seats and private membership indexes need migration before production deployment; do not delete any existing data. No production deployment has been performed.
+- The current UI intentionally remains basic until the stability phase is approved. No fake activity, fictional users, or unverified production claims.
 
-### Realtime Database (`database.rules.json`)
-- Only authenticated users can read/write rooms
-- Only presenter can write to `boardState` (drawing)
-- Host controls room status (active/closed/locked)
-- Max 6 participants enforced server-side
+## Demo script
 
-### Storage (`storage.rules`)
-- Authenticated users can read/write
-- 5MB file size limit per upload
-
-## 🎯 MVP Scope (Version 1)
-
-**Included:**
-- Auth (email/password + Google, email verification)
-- Private rooms (max 6, invite code only)
-- Audio/video calls (WebRTC mesh)
-- Fixed-canvas whiteboard (presenter-only)
-- Notebook camera (QR pairing, photo capture)
-- Group chat, shared timer, Solve Together
-- Session snapshots (7-day history)
-
-**Deferred to V2:**
-- Screen sharing
-- Infinite canvas
-- Draggable panels
-- Friend system
-- Email/push notifications
-- AI assistant
-- Advanced academic tools
-
-## 📱 How It Works
-
-1. **Register** — Email/password or Google, verify email
-2. **Create Room** — Set name, subject, duration; get invite code
-3. **Join** — Friend enters invite code, checks devices in lobby
-4. **Study** — Draw on whiteboard, chat, time study sessions
-5. **Share Notes** — Pair phone, capture handwritten page, share to board
-6. **Save** — Select materials to keep, access for 7 days
-7. **Recreate** — Start a fresh room with new invite code
-
-## 💰 Cost
-
-**₹0 / $0** — All services use free tiers:
-- Firebase Spark plan: Auth, Realtime Database, Storage, Hosting
-- WebRTC: Peer-to-peer, no server costs
-- GitHub: Free public repository
-
-**Limits:** Free tiers have usage caps. See Firebase pricing page for details.
-
-## 🤝 Contributing
-
-This is a student portfolio project. Issues and PRs welcome!
-
-## 📄 License
-
-MIT
-
----
-
-**Built by Anurag Singh** — GLA University, Mathura | Class of 2028  
-Portfolio project for software engineering placements
+Create a room in browser A, invite browser B, join the call, show collaborative drawing/chat/timer and private-answer reveal. Pair a phone, capture a notebook page, annotate and save a selected page. Sign into the original guest account and reopen that saved page. Demonstrate a non-member cannot access it and explain server-enforced expiry.

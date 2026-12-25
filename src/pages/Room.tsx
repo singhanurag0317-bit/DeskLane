@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useParams, useLocation } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
-import { useRoom } from '../context/RoomContext'
+import { useAuth } from '../context/useAuth'
+import { useRoom } from '../context/useRoom'
 import { webrtcService } from '../services/webrtcService'
-import { get, ref, onValue, set } from 'firebase/database'
+import { get, ref, onValue, set, serverTimestamp } from 'firebase/database'
 import { db } from '../lib/firebase'
 import Whiteboard from '../components/Whiteboard'
 import PairingQR from '../components/PairingQR'
@@ -12,13 +12,16 @@ import Chat from '../components/Chat'
 import SharedTimer from '../components/SharedTimer'
 import SolveTogether from '../components/SolveTogether'
 import { sessionService } from '../services/sessionService'
-import { joinRoom, leaveRoom as leaveMembership, setPresenter, lockRoom, unlockRoom, removeParticipant } from '../services/roomService'
+import { joinRoom, leaveRoom as leaveMembership, setPresenter, lockRoom, unlockRoom, removeParticipant, reapStaleGuests } from '../services/roomService'
+import { HEARTBEAT_MS } from '../utils/stability'
 import type { Room, RoomParticipant } from '../types'
 
 export default function Room() {
   const { user } = useAuth()
-  const { currentRoom, setCurrentRoom, participants, setParticipants, isHost, setIsHost, setIsPresenter } = useRoom()
+  const { currentRoom: contextRoom, setCurrentRoom, participants, setParticipants, isHost, setIsHost, setIsPresenter } = useRoom()
   const { roomId } = useParams()
+  const [loadedRoomId,setLoadedRoomId]=useState<string|null>(null)
+  const currentRoom=loadedRoomId===roomId&&contextRoom?.roomId===roomId?contextRoom:null
   const location = useLocation()
   const inviteCode = (location.state as { inviteCode?: string } | null)?.inviteCode
   const navigate = useNavigate()
@@ -46,10 +49,6 @@ export default function Room() {
     if (!roomId || !user) return
     let cancelled = false
     let cleanups: (() => void)[] = []
-    setCurrentRoom(null)
-    setParticipants([])
-    setCallError(null)
-    setLobby(true)
     const loadRoom = async () => {
       try {
         const joined = await joinRoom(roomId, user.uid, user.displayName || 'Anonymous', inviteCode)
@@ -60,6 +59,7 @@ export default function Room() {
         if (data.status === 'closed') throw new Error('This room has ended.')
         if (cancelled) return
         setCurrentRoom(data)
+        setLoadedRoomId(roomId)
         setRoomStatus(data.status)
         setIsHost(data.hostId === user.uid)
         setIsPresenter(data.currentPresenterId === user.uid)
@@ -119,9 +119,26 @@ export default function Room() {
     }
   }, [roomId, currentRoom])
 
+  useEffect(()=>{
+    if(!currentRoom||!user||roomStatus==='closed')return
+    const path=ref(db,`rooms/${currentRoom.roomId}/participants/${user.uid}/lastSeenAt`)
+    let connected=false,offset=0,reaping=false
+    const pulse=()=>{if(connected)void set(path,serverTimestamp()).catch(()=>{})}
+    const stopConnected=onValue(ref(db,'.info/connected'),s=>{connected=s.val()===true;pulse()})
+    const stopClock=onValue(ref(db,'.info/serverTimeOffset'),s=>{offset=s.val()||0})
+    const heartbeat=setInterval(()=>{
+      pulse()
+      if(connected&&isHost&&!reaping){
+        reaping=true
+        void reapStaleGuests(currentRoom.roomId,user.uid,Date.now()+offset).catch(()=>{}).finally(()=>{reaping=false})
+      }
+    },HEARTBEAT_MS)
+    return()=>{clearInterval(heartbeat);stopConnected();stopClock()}
+  },[currentRoom,user,isHost,roomStatus])
+
   const joinLobby = async () => {
     try {
-      const stream = await webrtcService.initLocalMedia({ video: true, audio: true })
+      const stream = await webrtcService.initLocalMedia({ video: {width:{ideal:640},height:{ideal:360},frameRate:{ideal:15,max:20}}, audio: true })
       setLocalStream(stream)
       setVideoOn(true)
       setAudioMuted(false)

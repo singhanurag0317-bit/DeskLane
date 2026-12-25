@@ -27,6 +27,7 @@ export interface RoomParticipant {
   uid: string
   displayName: string
   joinedAt: number
+  lastSeenAt?: number
   slot: string
   role: 'host' | 'participant'
   isPresenter: boolean

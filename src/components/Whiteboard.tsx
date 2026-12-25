@@ -1,6 +1,6 @@
 import { useEffect,useRef,useState,useCallback } from 'react'
 import { ref,onValue,push,remove,set } from 'firebase/database'
-import { useRoom } from '../context/RoomContext'
+import { useRoom } from '../context/useRoom'
 import { db } from '../lib/firebase'
 import { drawMark,type Point,type Mark } from '../services/notebookImage'
 
@@ -39,7 +39,6 @@ export default function Whiteboard({width=1200,height=800}:{width?:number;height
       const list:Mark[]=[];s.forEach(child=>{const v=child.val();if(v?.points)list.push({...v,id:child.key!});else if(typeof v?.x==='number')list.push({...v,id:child.key!,points:[{x:v.x,y:v.y}]})});setMarks(list)
     },()=>setError('Cannot read board'))
     const b=activePage==='plain'?null:onValue(ref(db,`rooms/${roomId}/sharedPages/${activePage}/url`),s=>setPageUrl(s.val()||''),()=>setPageUrl(''))
-    if(activePage==='plain')setPageUrl('')
     return()=>{a();b?.()}
   },[roomId,strokesPath,activePage])
   const point=(e:React.PointerEvent<HTMLCanvasElement>):Point=>{

@@ -1,6 +1,6 @@
 import { useEffect,useRef,useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
+import { useAuth } from '../context/useAuth'
 import { pairingService,type PairingCode } from '../services/pairingService'
 import { encodeJpeg } from '../services/notebookImage'
 export default function PhoneCapture(){

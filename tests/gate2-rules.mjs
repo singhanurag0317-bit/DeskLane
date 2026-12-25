@@ -1,9 +1,6 @@
-import assert from 'node:assert/strict'
+import {emulatorUser} from './emulator-auth.mjs'
 const base='http://127.0.0.1:9000', ns='demo-desklane-default-rtdb', now=Date.now()
-async function account(name){
-  const r=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake-api-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'g2-rule-'+name+'@example.test',password:'AuditTest123!',returnSecureToken:true})})
-  const u=await r.json();assert.ok(u.localId);return{uid:u.localId,token:u.idToken}
-}
+async function account(name){return emulatorUser('g2-rule-'+name+'@example.test')}
 async function db(path,u,method='GET',value){
   const r=await fetch(base+'/'+path+'.json?ns='+ns+'&auth='+encodeURIComponent(u.token),{method,headers:{'Content-Type':'application/json'},body:method==='GET'||value===undefined?undefined:JSON.stringify(value)})
   return {status:r.status,data:await r.json()}
@@ -32,7 +29,9 @@ await check('host cannot read guest inbox',box,h,'GET',undefined,false)
 await check('outsider cannot read guest inbox',box,o,'GET',undefined,false)
 await check('guest cannot impersonate host sender',box+'/'+h.uid+'/fake',g,'PUT',sig,false)
 await check('host cannot overwrite sent message',box+'/'+h.uid+'/m1',h,'PUT',sig,false)
-await check('guest consumes own message',box+'/'+h.uid+'/m1',g,'DELETE',undefined,true)
+await check('host sends second queued ICE message',box+'/'+h.uid+'/m2',h,'PUT',{...sig,type:'candidate'},true)
+await check('receiver acknowledges first while another remains',box+'/'+h.uid+'/m1',g,'DELETE',undefined,true)
+await check('receiver acknowledges second message',box+'/'+h.uid+'/m2',g,'DELETE',undefined,true)
 const timer={mode:'pomodoro',remainingMs:1500000,endsAt:now+1499000}
 await check('host sets shared deadline',room+'/timer',h,'PUT',timer,true)
 await check('guest cannot edit deadline',room+'/timer',g,'PUT',{...timer,endsAt:now},false)

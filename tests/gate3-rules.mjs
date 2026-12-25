@@ -1,6 +1,6 @@
-import assert from 'node:assert/strict'
+import {emulatorUser} from './emulator-auth.mjs'
 const base='http://127.0.0.1:9000',ns='demo-desklane-default-rtdb',now=Date.now()
-async function user(n){const r=await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake-api-key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'g3-'+n+'@example.test',password:'AuditTest123!',returnSecureToken:true})});const u=await r.json();assert.ok(u.localId);return{uid:u.localId,token:u.idToken}}
+async function user(n){return emulatorUser('g3-'+n+'@example.test')}
 async function db(path,u,method='GET',value){const url=base+'/'+path+'.json?ns='+ns+(u==='admin'?'':'&auth='+encodeURIComponent(u.token));const r=await fetch(url,{method,headers:{'Content-Type':'application/json',...(u==='admin'?{Authorization:'Bearer owner'}:{})},body:method==='GET'||value===undefined?undefined:JSON.stringify(value)});return{status:r.status,data:await r.json()}}
 let pass=0,fail=0
 async function check(name,path,u,method,value,allow){const r=await db(path,u,method,value),ok=(r.status===200)===allow;console.log((ok?'PASS':'FAIL')+' | '+name+' | '+r.status+(ok?'':' '+JSON.stringify(r.data)));if(ok)pass++;else fail++;return r}

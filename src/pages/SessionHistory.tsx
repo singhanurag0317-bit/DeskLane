@@ -1,17 +1,17 @@
 import { useEffect,useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
+import { useAuth } from '../context/useAuth'
 import { sessionService } from '../services/sessionService'
+import { useServerClock } from '../hooks/useServerClock'
 import type { SessionSnapshot } from '../types'
 export default function SessionHistory(){
   const {user}=useAuth()
   const [sessions,setSessions]=useState<SessionSnapshot[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState('')
-  const [now,setNow]=useState(Date.now())
+  const now=useServerClock()
   useEffect(()=>{
     if(!user)return
     return sessionService.listenForSessions(user.uid,items=>{setSessions(items);setLoading(false)},()=>{setLoading(false);setError('Unable to load session history.')})
   },[user])
-  useEffect(()=>{const t=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(t)},[])
   const remove=async(s:SessionSnapshot)=>{
     try{await sessionService.deleteSession(s.roomId,s.savedBy)}catch{setError('You cannot delete this saved session.')}
   }

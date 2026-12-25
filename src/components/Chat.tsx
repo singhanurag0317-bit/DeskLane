@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
-import { useAuth } from '../context/AuthContext'
+import { useAuth } from '../context/useAuth'
 import { chatService } from '../services/chatService'
 import type { ChatMessage } from '../types'
 
@@ -16,14 +16,7 @@ export default function Chat({ roomId }: ChatProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const unsubscribe = chatService.init(roomId, (message) => {
-      setMessages((prev) => {
-        // Avoid duplicates
-        if (prev.find((m) => m.id === message.id)) return prev
-        return [...prev, message]
-      })
-    })
-    return unsubscribe
+    return chatService.subscribe(roomId,setMessages,()=>setError('Chat is no longer available.'))
   }, [roomId])
 
   const sendMessage = async () => {
@@ -31,6 +24,7 @@ export default function Chat({ roomId }: ChatProps) {
     setLoading(true)
     try {
       await chatService.sendMessage(
+        roomId,
         user.uid,
         user.displayName || 'Anonymous',
         text.trim()

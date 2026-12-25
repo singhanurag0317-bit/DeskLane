@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { User } from 'firebase/auth'
 import {
@@ -14,18 +14,7 @@ import {
 } from 'firebase/auth'
 import { auth } from '../lib/firebase'
 
-interface AuthContextType {
-  user: User | null
-  loading: boolean
-  signUp: (email: string, password: string, username: string) => Promise<void>
-  signIn: (email: string, password: string) => Promise<void>
-  signInWithGoogle: () => Promise<void>
-  logout: () => Promise<void>
-  resetPassword: (email: string) => Promise<void>
-  resendVerification: () => Promise<void>
-}
-
-const AuthContext = createContext<AuthContextType | undefined>(undefined)
+import { AuthContext } from './useAuth'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
@@ -48,11 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const signIn = async (email: string, password: string) => {
-    const credential = await signInWithEmailAndPassword(auth, email, password)
-    if (credential.user && !credential.user.emailVerified) {
-      // Allow login but warn — restrict room access later via a guard
-      console.warn('Email not yet verified')
-    }
+    await signInWithEmailAndPassword(auth, email, password)
   }
 
   const signInWithGoogle = async () => {
@@ -90,12 +75,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {children}
     </AuthContext.Provider>
   )
-}
-
-export function useAuth() {
-  const context = useContext(AuthContext)
-  if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider')
-  }
-  return context
 }
