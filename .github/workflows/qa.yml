@@ -40,4 +40,4 @@ jobs:
           node tests/local-turn.cjs &
           TURN_PID=$!
           trap 'kill "$TURN_PID" || true' EXIT
-          "$RUNNER_TEMP/desklane-qa/node_modules/.bin/firebase" emulators:exec --project demo-desklane --only auth,database,storage 'node tests/gate1-rules.mjs && node tests/gate2-rules.mjs && node tests/gate3-rules.mjs && node tests/gate3-storage.mjs && node tests/stability-rules.mjs && ((npm run dev -- --host 127.0.0.1 > /tmp/desklane-vite.log 2>&1) & sleep 3; python -u tests/gate1-browser.py && python -u tests/gate2-browser.py && python -u tests/gate3-browser.py && python -u tests/stability-browser.py)'
+          "$RUNNER_TEMP/desklane-qa/node_modules/.bin/firebase" emulators:exec --project demo-desklane --only auth,database,storage 'node tests/gate1-rules.mjs && node tests/gate2-rules.mjs && node tests/gate3-rules.mjs && node tests/gate3-storage.mjs && node tests/stability-rules.mjs && ((npm run preview -- --host 127.0.0.1 --port 5173 > /tmp/desklane-vite.log 2>&1) & sleep 3; python -u tests/gate1-browser.py && python -u tests/gate2-browser.py && python -u tests/gate3-browser.py && python -u tests/stability-browser.py)'
