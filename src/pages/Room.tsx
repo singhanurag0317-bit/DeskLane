@@ -3,7 +3,7 @@ import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useRoom } from '../context/RoomContext'
 import { webrtcService } from '../services/webrtcService'
-import { get, ref } from 'firebase/database'
+import { get, ref, onValue } from 'firebase/database'
 import { db } from '../lib/firebase'
 import Whiteboard from '../components/Whiteboard'
 import PairingQR from '../components/PairingQR'
@@ -12,18 +12,22 @@ import Chat from '../components/Chat'
 import SharedTimer from '../components/SharedTimer'
 import SolveTogether from '../components/SolveTogether'
 import { sessionService } from '../services/sessionService'
-import { joinRoom } from '../services/roomService'
-import type { Room } from '../types'
+import { joinRoom, leaveRoom as leaveMembership, setPresenter, lockRoom, unlockRoom, removeParticipant } from '../services/roomService'
+import type { Room, RoomParticipant } from '../types'
 
 export default function Room() {
   const { user } = useAuth()
-  const { currentRoom, setCurrentRoom, participants, setParticipants, isHost, setIsHost, isPresenter, setIsPresenter } = useRoom()
+  const { currentRoom, setCurrentRoom, participants, setParticipants, isHost, setIsHost, setIsPresenter } = useRoom()
   const { roomId } = useParams()
   const location = useLocation()
   const inviteCode = (location.state as { inviteCode?: string } | null)?.inviteCode
   const navigate = useNavigate()
 
   const [lobby, setLobby] = useState(true)
+  const [roomStatus, setRoomStatus] = useState<Room['status']>('active')
+  const [presenterId, setPresenterId] = useState('')
+  const [copied, setCopied] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
   const [audioMuted, setAudioMuted] = useState(false)
   const [videoOn, setVideoOn] = useState(false)
@@ -36,57 +40,51 @@ export default function Room() {
   const localVideoRef = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
+    if (!roomId || !user) return
+    let cancelled = false
+    let cleanups: (() => void)[] = []
+    setCurrentRoom(null)
+    setParticipants([])
+    setCallError(null)
+    setLobby(true)
     const loadRoom = async () => {
-      if (!roomId || !user) return
       try {
-        // Check if user is already a participant
-        const participantSnapshot = await get(ref(db, `rooms/${roomId}/participants/${user.uid}`))
-        if (participantSnapshot.exists()) {
-          // Already joined - fetch room data (participant can read room)
-          const snapshot = await get(ref(db, `rooms/${roomId}`))
-          if (!snapshot.exists()) {
-            setCallError('Room not found')
-            return
-          }
-          const roomData = snapshot.val() as Room
-          setCurrentRoom(roomData)
-          setIsHost(roomData.hostId === user.uid)
-          setIsPresenter(roomData.currentPresenterId === user.uid)
-          setParticipants([participantSnapshot.val()])
-          return
-        }
-
-        // Not a participant - join the room
         const joined = await joinRoom(roomId, user.uid, user.displayName || 'Anonymous', inviteCode)
-        if (!joined) {
-          setCallError('Failed to join room (it may be full)')
-          return
-        }
-
-        // Now fetch room data (user is now a participant, so rules allow read)
+        if (!joined) throw new Error('Unable to join. Check your invite code, room availability, and capacity.')
         const snapshot = await get(ref(db, `rooms/${roomId}`))
-        if (!snapshot.exists()) {
-          setCallError('Room not found')
-          return
-        }
-        const roomData = snapshot.val() as Room
-        setCurrentRoom(roomData)
-
-        // Fetch updated participant data
-        const updatedSnapshot = await get(ref(db, `rooms/${roomId}/participants/${user.uid}`))
-        if (updatedSnapshot.exists()) {
-          setParticipants([updatedSnapshot.val()])
-          if (roomData.hostId === user.uid) {
-            setIsHost(true)
-          }
-        }
-      } catch (err: unknown) {
-        setCallError(err instanceof Error ? err.message : 'Failed to load room')
+        if (!snapshot.exists()) throw new Error('Room not found.')
+        const data = snapshot.val() as Room
+        if (data.status === 'closed') throw new Error('This room has ended.')
+        if (cancelled) return
+        setCurrentRoom(data)
+        setRoomStatus(data.status)
+        setIsHost(data.hostId === user.uid)
+        setIsPresenter(data.currentPresenterId === user.uid)
+        setPresenterId(data.currentPresenterId)
+        cleanups = [
+          onValue(ref(db, `rooms/${roomId}/participants`), snap => {
+            const members = Object.values(snap.val() || {}) as RoomParticipant[]
+            setParticipants(members)
+            if (!members.some(p => p.uid === user.uid)) {
+              setCurrentRoom(null)
+              setCallError('You are no longer a member of this room.')
+            }
+          }, () => {
+            if (!cancelled) { setCurrentRoom(null); setCallError('You are no longer a member of this room.') }
+          }),
+          onValue(ref(db, `rooms/${roomId}/currentPresenterId`), snap => {
+            setPresenterId(snap.val())
+            setIsPresenter(snap.val() === user.uid)
+          }, () => {}),
+          onValue(ref(db, `rooms/${roomId}/status`), snap => setRoomStatus(snap.val()), () => {}),
+        ]
+      } catch (err) {
+        if (!cancelled) setCallError(err instanceof Error ? err.message : 'Failed to load room.')
       }
     }
-
-    loadRoom()
-  }, [roomId, user, setCurrentRoom, setParticipants, setIsPresenter, setIsHost])
+    void loadRoom()
+    return () => { cancelled = true; cleanups.forEach(fn => fn()) }
+  }, [roomId, user, inviteCode, setCurrentRoom, setParticipants, setIsPresenter, setIsHost])
 
   useEffect(() => {
     if (!roomId || !currentRoom) return
@@ -111,11 +109,6 @@ export default function Room() {
       },
     })
 
-    // Generate pairing code for notebook camera
-    pairingService.generatePairingCode(currentRoom.roomId).then((code) => {
-      setPairingCode(code)
-    })
-
     // Listen for shared pages from paired phones
     const unsubscribe = pairingService.listenForSharedPages(
       currentRoom.roomId,
@@ -133,11 +126,7 @@ export default function Room() {
     try {
       const stream = await webrtcService.initLocalMedia({ video: true, audio: true })
       setLocalStream(stream)
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = stream
-        localVideoRef.current.play()
-      }
-      setLobby(false)
+      setVideoOn(true)
     } catch (err: unknown) {
       setCallError(err instanceof Error ? err.message : 'Camera/mic access failed')
     }
@@ -150,26 +139,36 @@ export default function Room() {
     const stream = localStream
     try {
       await webrtcService.joinCall(currentRoom.roomId, user.uid, stream ?? (await webrtcService.initLocalMedia({ video: false, audio: true })))
-      setParticipants([
-        {
-          uid: user.uid,
-          displayName: user.displayName || 'Anonymous',
-          joinedAt: Date.now(),
-          role: isHost ? 'host' : 'participant',
-          isPresenter: isPresenter,
-          isMuted: audioMuted,
-          hasVideo: false,
-        },
-      ])
+      setLobby(false)
     } catch (err: unknown) {
       setCallError(err instanceof Error ? err.message : 'Failed to enter call')
     }
   }
 
-  const leaveRoom = () => {
-    webrtcService.leaveCall()
-    navigate('/')
+  useEffect(() => {
+    if (localVideoRef.current && localStream) {
+      localVideoRef.current.srcObject = localStream
+      void localVideoRef.current.play().catch(() => {})
+    }
+  }, [localStream, lobby])
+
+  const leaveRoom = async () => {
+    if (!currentRoom || !user || leaving) return
+    setLeaving(true)
+    try {
+      await webrtcService.leaveCall()
+      await leaveMembership(currentRoom.roomId, user.uid)
+      setCurrentRoom(null)
+      navigate('/')
+    } catch (err) {
+      setCallError(err instanceof Error ? err.message : 'Unable to leave room.')
+    } finally { setLeaving(false) }
   }
+
+  const runHostAction = async (action: () => Promise<void>) => {
+    try { await action() } catch (err) { setCallError(err instanceof Error ? err.message : 'Room action failed.') }
+  }
+
 
   const handleMute = async () => {
     const newMuted = !audioMuted
@@ -209,6 +208,7 @@ export default function Room() {
       await sessionService.saveSession(currentRoom.roomId, materials, participants.map(p => p.uid))
       setShowSaveModal(false)
       setSavingMaterials([])
+      await leaveRoom()
     } catch (err: unknown) {
       setCallError(err instanceof Error ? err.message : 'Failed to save session')
       setSavingMaterials([])
@@ -219,6 +219,7 @@ export default function Room() {
     if (!currentRoom) return
     const materials = sharedPages.map((p) => p.url)
     if (materials.length > 0) {
+      setSavingMaterials(materials)
       setShowSaveModal(true)
     } else {
       leaveRoom()
@@ -229,8 +230,13 @@ export default function Room() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
         <div className="text-center">
-          <div className="animate-spin h-12 w-12 border-4 border-blue-600 border-t-transparent rounded-full mb-4" />
-          <p className="text-gray-500 dark:text-gray-400">Entering room...</p>
+          {callError ? <>
+            <p role="alert" className="text-red-600 mb-4">{callError}</p>
+            <button onClick={() => navigate('/')} className="px-4 py-2 rounded bg-blue-600 text-white">Back to dashboard</button>
+          </> : <>
+            <div className="animate-spin h-12 w-12 border-4 border-blue-600 border-t-transparent rounded-full mb-4" />
+            <p className="text-gray-500 dark:text-gray-400">Entering room...</p>
+          </>}
         </div>
       </div>
     )
@@ -245,10 +251,19 @@ export default function Room() {
         <div className="flex items-center gap-4">
           <h1 className="text-lg font-bold">{currentRoom.name}</h1>
           <span className="text-xs bg-green-600 px-2 py-1 rounded text-white">
-            {currentRoom.status === 'active' ? 'Live' : 'Closed'}
+            {roomStatus === 'active' ? 'Live' : roomStatus === 'locked' ? 'Locked' : 'Closed'}
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {isHost && <button type="button" onClick={async () => {
+            try { await navigator.clipboard.writeText(currentRoom.inviteCode); setCopied(true) }
+            catch { setCopied(false) }
+          }} className="px-3 py-2 rounded border border-gray-600" aria-label="Copy invite code">
+            Invite: <span data-testid="invite-code">{currentRoom.inviteCode}</span> {copied ? 'Copied!' : 'Copy'}
+          </button>}
+          {isHost && roomStatus !== 'closed' && <button onClick={() => void runHostAction(() =>
+            roomStatus === 'locked' ? unlockRoom(currentRoom.roomId) : lockRoom(currentRoom.roomId)
+          )} className="px-3 py-2 rounded border border-gray-600">{roomStatus === 'locked' ? 'Unlock room' : 'Lock room'}</button>}
           <button
             onClick={handleMute}
             className={`p-2 rounded-lg hover:bg-gray-700 ${audioMuted ? 'text-red-400' : 'text-gray-300'}`}
@@ -268,7 +283,7 @@ export default function Room() {
             📱 Pair Phone
           </button>
           <button
-            onClick={handleLeaveWithSave}
+            onClick={handleLeaveWithSave} disabled={leaving}
             className="text-red-400 hover:text-red-300 px-4 py-2 rounded-lg hover:bg-gray-700 font-medium"
           >
             Leave
@@ -276,6 +291,18 @@ export default function Room() {
         </div>
       </header>
 
+      {callError && <p role="alert" className="bg-red-900 px-4 py-2">{callError}</p>}
+      {roomStatus === 'closed' && <p role="status" className="bg-gray-800 px-4 py-2">This room has ended. You can leave.</p>}
+      <div className="bg-gray-800 px-4 py-2 flex flex-wrap gap-2" aria-label="Room participants">
+        <span>{participants.length}/6 participants</span>
+        {participants.map(p => <div key={p.uid} className="flex gap-1 border rounded px-2">
+          <span>{p.displayName} {p.uid === presenterId ? '(Presenter)' : ''}</span>
+          {isHost && p.uid !== user?.uid && <>
+            <button onClick={() => void runHostAction(() => setPresenter(currentRoom.roomId, p.uid))}>Make presenter</button>
+            <button onClick={() => void runHostAction(() => removeParticipant(currentRoom.roomId, p.uid))}>Remove</button>
+          </>}
+        </div>)}
+      </div>
       {lobby ? (
         <div className="flex-1 flex flex-col items-center justify-center p-6">
           <div className="max-w-2xl w-full bg-gray-800 rounded-xl shadow-2xl p-8 text-center border border-gray-700">
@@ -326,7 +353,7 @@ export default function Room() {
             </div>
 
             <button
-              onClick={enterRoom}
+              onClick={enterRoom} disabled={roomStatus === 'closed'}
               className="w-full mt-8 px-8 py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold text-lg"
             >
               Join Study Room
@@ -457,7 +484,7 @@ export default function Room() {
             </div>
             <div className="flex gap-3">
               <button
-                onClick={() => setShowSaveModal(false)}
+                onClick={() => { setShowSaveModal(false); void leaveRoom() }}
                 className="flex-1 py-2 bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-white rounded-lg font-medium hover:bg-gray-300 dark:hover:bg-gray-600"
               >
                 Discard All

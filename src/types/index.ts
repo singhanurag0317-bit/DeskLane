@@ -15,7 +15,7 @@ export interface Room {
   sessionDuration: number
   theme: 'light' | 'dark'
   boardBackground: 'white' | 'dark' | 'dotted'
-  status: 'active' | 'closed'
+  status: 'active' | 'locked' | 'closed'
   createdAt: number
   endedAt: number | null
   inviteCode: string
@@ -27,6 +27,7 @@ export interface RoomParticipant {
   uid: string
   displayName: string
   joinedAt: number
+  slot: string
   role: 'host' | 'participant'
   isPresenter: boolean
   isMuted: boolean

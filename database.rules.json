@@ -2,69 +2,94 @@
   "rules": {
     "rooms": {
       "$roomId": {
-        ".read": "auth !== null && (data.child('hostId').val() === auth.uid || data.child('participants').child(auth.uid).exists())",
-        ".write": "auth !== null && (data.val() === null ? newData.child('hostId').val() === auth.uid : data.child('hostId').val() === auth.uid)",
+        ".read": "auth !== null && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists()",
+        ".write": "auth !== null && !data.exists() && newData.child('hostId').val() === auth.uid",
+        ".validate": "newData.hasChildren(['roomId','hostId','status','createdAt','inviteCode','inviteExpiresAt','participants','slots','currentPresenterId','participantLimit']) && newData.child('roomId').val() === $roomId && newData.child('participantLimit').val() === 6 && newData.child('slots/0').val() === newData.child('hostId').val() && newData.child('participants').child(newData.child('hostId').val()).child('slot').val() === '0' && newData.child('participants').child(newData.child('currentPresenterId').val()).exists()",
+        "hostId": {
+          ".validate": "newData.isString() && (!data.exists() || newData.val() === data.val())"
+        },
         "status": {
-          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid",
-          ".validate": "newData.isString() && newData.val() !== ''"
+          ".write": "auth !== null && root.child('rooms').child($roomId).child('hostId').val() === auth.uid",
+          ".validate": "newData.val() === 'active' || newData.val() === 'locked' || newData.val() === 'closed'"
         },
         "endedAt": {
-          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid"
-        },
-        "boardBackground": {
-          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid"
-        },
-        "hostId": {
-          ".write": "auth !== null && data.child('hostId').val() === auth.uid && newData.val() === auth.uid"
+          ".write": "auth !== null && root.child('rooms').child($roomId).child('hostId').val() === auth.uid",
+          ".validate": "newData.isNumber()"
         },
         "currentPresenterId": {
-          ".read": "auth !== null && (root.child('rooms').child($roomId).child('hostId').val() === auth.uid || root.child('rooms').child($roomId).child('participants').child(auth.uid).exists())",
-          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid"
+          ".write": "(auth !== null && root.child('rooms').child($roomId).child('hostId').val() === auth.uid) || (auth !== null && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists() && data.val() === auth.uid && !newData.parent().child('participants').child(auth.uid).exists() && newData.val() === root.child('rooms').child($roomId).child('hostId').val())",
+          ".validate": "newData.isString() && newData.parent().child('participants').child(newData.val()).exists()"
+        },
+        "boardBackground": {
+          ".write": "auth !== null && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists() && root.child('rooms').child($roomId).child('status').val() === 'active' && root.child('rooms').child($roomId).child('currentPresenterId').val() === auth.uid",
+          ".validate": "newData.val() === 'white' || newData.val() === 'dark' || newData.val() === 'dotted'"
+        },
+        "boardState": {
+          ".write": "auth !== null && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists() && root.child('rooms').child($roomId).child('status').val() === 'active' && root.child('rooms').child($roomId).child('currentPresenterId').val() === auth.uid"
         },
         "participantCount": {
-          ".read": "auth !== null",
-          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid",
-          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 6"
+          ".validate": false
+        },
+        "inviteCode": {
+          ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9]{6}$/) && (!data.exists() || newData.val() === data.val())"
+        },
+        "inviteExpiresAt": {
+          ".validate": "newData.isNumber() && (!data.exists() || newData.val() === data.val()) && newData.val() <= now + 86400000"
+        },
+        "slots": {
+          "$slot": {
+            ".write": "auth !== null && $slot.matches(/^[1-5]$/) && ((!data.exists() && newData.val() === auth.uid && root.child('rooms').child($roomId).child('status').val() === 'active' && newData.parent().parent().child('participants').child(auth.uid).child('slot').val() === $slot) || (data.exists() && !newData.exists() && (data.val() === auth.uid || root.child('rooms').child($roomId).child('hostId').val() === auth.uid) && !newData.parent().parent().child('participants').child(data.val()).exists()))",
+            ".validate": "$slot.matches(/^[0-5]$/) && newData.isString() && newData.parent().parent().child('participants').child(newData.val()).child('slot').val() === $slot"
+          }
         },
         "participants": {
           "$uid": {
-            ".read": "auth !== null && (root.child('rooms').child($roomId).child('hostId').val() === auth.uid || root.child('rooms').child($roomId).child('participants').child(auth.uid).exists())",
-            ".write": "auth !== null && (root.child('rooms').child($roomId).child('hostId').val() === auth.uid || (auth.uid === $uid && root.child('rooms').child($roomId).child('status').val() === 'active' && root.child('rooms').child($roomId).child('inviteExpiresAt').val() > now && newData.child('inviteCode').val() === root.child('rooms').child($roomId).child('inviteCode').val()))",
-            ".validate": "newData.hasChildren(['uid','displayName','joinedAt','role','isPresenter','isMuted','hasVideo'])"
+            ".read": "auth !== null && auth.uid === $uid",
+            ".write": "auth !== null && ((!data.exists() && auth.uid === $uid && root.child('rooms').child($roomId).child('status').val() === 'active' && root.child('rooms').child($roomId).child('inviteExpiresAt').val() > now && newData.child('inviteCode').val() === root.child('rooms').child($roomId).child('inviteCode').val() && newData.child('slot').val().matches(/^[1-5]$/) && newData.parent().parent().child('slots').child(newData.child('slot').val()).val() === auth.uid) || (data.exists() && !newData.exists() && $uid !== root.child('rooms').child($roomId).child('hostId').val() && (auth.uid === $uid || root.child('rooms').child($roomId).child('hostId').val() === auth.uid) && !newData.parent().parent().child('slots').child(data.child('slot').val()).exists()))",
+            ".validate": "newData.hasChildren(['uid','displayName','joinedAt','role','isPresenter','isMuted','hasVideo','slot']) && newData.child('uid').val() === $uid && newData.child('displayName').isString() && newData.child('joinedAt').isNumber() && newData.child('isMuted').isBoolean() && newData.child('hasVideo').isBoolean() && newData.child('slot').isString() && newData.parent().parent().child('slots').child(newData.child('slot').val()).val() === $uid && (($uid === newData.parent().parent().child('hostId').val() && newData.child('slot').val() === '0' && newData.child('role').val() === 'host' && newData.child('isPresenter').val() === true) || ($uid !== newData.parent().parent().child('hostId').val() && newData.child('slot').val().matches(/^[1-5]$/) && newData.child('role').val() === 'participant' && newData.child('isPresenter').val() === false))",
+            "isMuted": {
+              ".write": "auth !== null && auth.uid === $uid && data.parent().exists()"
+            },
+            "hasVideo": {
+              ".write": "auth !== null && auth.uid === $uid && data.parent().exists()"
+            }
           }
         },
-        "boardState": {
-          ".read": "auth !== null && (root.child('rooms').child($roomId).child('hostId').val() === auth.uid || root.child('rooms').child($roomId).child('participants').child(auth.uid).exists())",
-          ".write": "auth !== null && data.parent().child('currentPresenterId').val() === auth.uid"
+        "chat": {
+          "$messageId": {
+            ".write": "auth !== null && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists() && root.child('rooms').child($roomId).child('status').val() === 'active' && !data.exists() && newData.child('uid').val() === auth.uid",
+            ".validate": "newData.hasChildren(['uid','displayName','text','timestamp']) && newData.child('text').isString() && newData.child('text').val().length <= 4000 && newData.child('displayName').isString() && newData.child('timestamp').isNumber()"
+          }
         },
         "signaling": {
-          ".read": "auth !== null",
-          ".write": "auth !== null && data.parent().child('participants').child(auth.uid).exists()"
-        },
-        "chat": {
-          ".read": "auth !== null",
-          ".write": "auth !== null && data.parent().child('participants').child(auth.uid).exists()"
+          "$recipient": {
+            ".write": "auth !== null && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists() && root.child('rooms').child($roomId).child('status').val() === 'active' && root.child('rooms').child($roomId).child('participants').child($recipient).exists() && ((newData.exists() && newData.child('from').val() === auth.uid) || (!newData.exists() && ($recipient === auth.uid || data.child('from').val() === auth.uid)))"
+          }
         },
         "timer": {
-          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid"
+          ".write": "auth !== null && root.child('rooms').child($roomId).child('hostId').val() === auth.uid && root.child('rooms').child($roomId).child('status').val() === 'active'"
         },
         "solveTogether": {
-          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid"
+          ".write": "auth !== null && root.child('rooms').child($roomId).child('hostId').val() === auth.uid && root.child('rooms').child($roomId).child('status').val() === 'active'",
+          "submissions": {
+            "$submissionId": {
+              ".write": "auth !== null && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists() && root.child('rooms').child($roomId).child('status').val() === 'active' && !data.exists() && newData.child('uid').val() === auth.uid"
+            }
+          }
         },
         "sharedPages": {
           "$pageId": {
-            ".read": "auth !== null && (data.parent().parent().child('hostId').val() === auth.uid || data.parent().parent().child('participants').child(auth.uid).exists())",
-            ".write": "auth !== null && data.parent().parent().child('participants').child(auth.uid).exists()",
-            ".validate": "newData.hasChildren(['url','roomId'])"
+            ".write": "auth !== null && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists() && root.child('rooms').child($roomId).child('status').val() === 'active'",
+            ".validate": "newData.hasChildren(['url','roomId']) && newData.child('roomId').val() === $roomId"
           }
         }
       }
     },
     "roomInvites": {
       "$code": {
-        ".read": "auth !== null && data.child('expiresAt').val() > now",
-        ".write": "auth !== null && (data.val() === null ? root.child('rooms').child(newData.child('roomId').val()).child('hostId').val() === auth.uid : (root.child('rooms').child(data.child('roomId').val()).child('hostId').val() === auth.uid && newData.child('roomId').val() === data.child('roomId').val()))",
-        ".validate": "newData.hasChildren(['roomId','expiresAt']) && newData.child('expiresAt').isNumber()"
+        ".read": "auth !== null && data.child('expiresAt').val() > now && root.child('rooms').child(data.child('roomId').val()).child('status').val() === 'active'",
+        ".write": "auth !== null && !data.exists() && newData.parent().parent().child('rooms').child(newData.child('roomId').val()).child('hostId').val() === auth.uid && newData.parent().parent().child('rooms').child(newData.child('roomId').val()).child('inviteCode').val() === $code && newData.parent().parent().child('rooms').child(newData.child('roomId').val()).child('inviteExpiresAt').val() === newData.child('expiresAt').val()",
+        ".validate": "newData.hasChildren(['roomId','expiresAt']) && newData.child('expiresAt').isNumber() && newData.child('expiresAt').val() > now && newData.child('expiresAt').val() <= now + 86400000"
       }
     },
     "pairingCodes": {
