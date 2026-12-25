@@ -51,6 +51,10 @@ with sync_playwright() as p:
     h.get_by_role('button',name='Create Room').click();h.get_by_placeholder('e.g., Physics Study Group').fill('Gate 2 browser');h.get_by_placeholder('e.g., Thermodynamics').fill('Media');h.get_by_role('button',name='Create Room',exact=True).click();wait_text(h,'Check Your Devices');code=h.get_by_test_id('invite-code').inner_text()
     g.goto(BASE+'/join-room');g.get_by_placeholder('ABCDEF').fill(code);g.get_by_role('button',name='Join Room',exact=True).click();wait_text(g,'Check Your Devices');check('real room and invite join')
     live(h);live(g);remote(h);remote(g);check('two-way offer/answer and remote track objects (media transport NOT verified)' if os.environ.get('GATE2_SIGNALING_ONLY')=='1' else 'two-way remote audio and video tracks + playing frames')
+    if os.environ.get('GATE2_SIGNALING_ONLY')!='1':
+        for page in (h,g):
+            page.wait_for_function("""async()=>{for(const pc of window.__pcs||[]){const reports=[...(await pc.getStats()).values()];if(reports.some(s=>s.type==='inbound-rtp'&&s.kind==='audio'&&s.bytesReceived>0)&&reports.some(s=>s.type==='inbound-rtp'&&s.kind==='video'&&s.framesDecoded>0))return true}return false}""",timeout=12000)
+        check('both peers receive audio bytes and decode video frames')
     h.get_by_role('button',name='Mute microphone').click()
     h.wait_for_function("()=>document.querySelector('[data-testid=local-video]')?.srcObject?.getAudioTracks()[0]?.enabled===false")
     h.get_by_role('button',name='Unmute microphone').click()
@@ -71,4 +75,9 @@ with sync_playwright() as p:
     h.get_by_placeholder('Type your answer or describe your solution...').fill('host solution');h.get_by_role('button',name='Submit Answer').click();wait_text(h,'Answer submitted. Waiting for reveal.');h.get_by_role('button',name='Reveal All Answers').click();wait_text(h,'secret guest solution');wait_text(g,'host solution');check('round submission and simultaneous reveal')
     g.reload();wait_text(g,'Check Your Devices');live(g);remote(g);remote(h);wait_text(g,'hello from host');g.get_by_text('Presenter · 1 strokes',exact=True).wait_for(timeout=10000);wait_text(g,'host solution');check('reload signaling renegotiation, chat/board/round replay' if os.environ.get('GATE2_SIGNALING_ONLY')=='1' else 'reload reconnect, chat/board/round replay')
     g.get_by_role('button',name='Leave',exact=True).click();g.wait_for_url(BASE+'/',timeout=10000);h.wait_for_function("()=>!document.querySelector('video[id^=remote-video]')",timeout=10000);check('leave removes remote peer')
+    g.goto(BASE+'/join-room');g.get_by_placeholder('ABCDEF').fill(code);g.get_by_role('button',name='Join Room',exact=True).click();wait_text(g,'Check Your Devices');live(g);remote(h);remote(g)
+    h.get_by_role('button',name='Remove',exact=True).click()
+    h.wait_for_function("()=>!document.querySelector('video[id^=remote-video]')",timeout=12000)
+    g.get_by_role('alert').wait_for(timeout=12000)
+    check('host removal revokes live peer connection')
     b.close()

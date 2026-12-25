@@ -17,6 +17,7 @@ export class WebRTCService {
   private localStream: MediaStream | null = null
   private peers = new Map<string, Peer>()
   private remoteSessions = new Map<string,string>()
+  private memberUids: Set<string> | null = null
   private callbacks: Callbacks = {}
   private roomId = ''
   private uid = ''
@@ -54,9 +55,16 @@ export class WebRTCService {
         if(list[0])next.set(id,list[0][0])
       }
       this.remoteSessions=next
-      for(const [id, peer] of this.peers) if(next.get(id)!==peer.session) this.removePeer(id)
-      for(const [id,sid] of next) if(!this.peers.has(id))this.createPeer(id,sid)
+      this.reconcilePeers()
     },err=>this.error(null,err)))
+    this.subscriptions.push(onValue(ref(db,`rooms/${roomId}/participants`),snap=>{
+      if(this.session!==callSession)return
+      this.memberUids=new Set(Object.keys(snap.val()||{}))
+      this.reconcilePeers()
+    },err=>{this.error(null,err);void this.leaveCall()}))
+    this.subscriptions.push(onValue(ref(db,`rooms/${roomId}/status`),snap=>{
+      if(this.session===callSession && snap.val()==='closed')void this.leaveCall()
+    },()=>{void this.leaveCall()}))
     this.subscriptions.push(onValue(mailbox,snap=>{
       if(this.session!==callSession)return
       snap.forEach(senderSnap=>{
@@ -66,6 +74,7 @@ export class WebRTCService {
           if(this.processed.has(key))return
           this.processed.add(key)
           const message=messageSnap.val() as Signal
+          if(this.memberUids && !this.memberUids.has(sender)){void remove(messageSnap.ref).catch(()=>{});return}
           const expected=this.remoteSessions.get(sender)
           if(expected && expected!==message.fromSession){void remove(messageSnap.ref).catch(()=>{});return}
           const peer=this.peers.get(sender) || this.createPeer(sender,message.fromSession)
@@ -74,6 +83,10 @@ export class WebRTCService {
         })
       })
     },err=>this.error(null,err)))
+  }
+  private reconcilePeers(){
+    for(const [id,peer] of this.peers) if(this.remoteSessions.get(id)!==peer.session || (this.memberUids&&!this.memberUids.has(id)))this.removePeer(id)
+    for(const [id,sid] of this.remoteSessions) if(!this.peers.has(id)&&(!this.memberUids||this.memberUids.has(id)))this.createPeer(id,sid)
   }
   private error(uid:string|null,error:unknown){
     this.callbacks.onError?.(uid,error instanceof Error?error.message:String(error))
@@ -86,7 +99,7 @@ export class WebRTCService {
     const pc=new RTCPeerConnection(configuration)
     const peer:Peer={pc,session,candidates:[],chain:Promise.resolve(),stream:new MediaStream(),senders:new Map()}
     this.peers.set(uid,peer)
-    for(const kind of ['audio','video'] as const){
+    if(this.uid<uid)for(const kind of ['audio','video'] as const){
       const track=this.localStream?.getTracks().find(t=>t.kind===kind)
       const transceiver=pc.addTransceiver(track||kind,{direction:'sendrecv',...(track&&this.localStream?{streams:[this.localStream]}:{})})
       peer.senders.set(kind,transceiver.sender)
@@ -127,6 +140,19 @@ export class WebRTCService {
     if(message.type==='offer'){
       if(this.uid<uid || pc.signalingState!=='stable')return
       await pc.setRemoteDescription(description)
+      // Answer the transceivers created by the offer. Creating separate
+      // transceivers before receiving an offer can produce recv-only answers
+      // (one-way media), even when ICE is connected.
+      for(const transceiver of pc.getTransceivers()){
+        const kind=transceiver.receiver.track.kind
+        const track=this.localStream?.getTracks().find(t=>t.kind===kind)
+        transceiver.direction='sendrecv'
+        if(track){
+          await transceiver.sender.replaceTrack(track)
+          if(this.localStream)transceiver.sender.setStreams(this.localStream)
+        }
+        peer.senders.set(kind,transceiver.sender)
+      }
       for(const candidate of peer.candidates.splice(0))await pc.addIceCandidate(candidate)
       await pc.setLocalDescription(await pc.createAnswer())
       await this.send(uid,peer,'answer',pc.localDescription)
@@ -165,7 +191,7 @@ export class WebRTCService {
     this.session='';this.roomId='';this.uid=''
     this.subscriptions.splice(0).forEach(unsub=>unsub())
     for(const id of this.peers.keys())this.removePeer(id)
-    this.remoteSessions.clear();this.processed.clear()
+    this.remoteSessions.clear();this.memberUids=null;this.processed.clear()
     if(stopTracks){this.localStream?.getTracks().forEach(t=>t.stop());this.localStream=null}
     if(session&&room&&uid){
       const presence=ref(db,`rooms/${room}/callPresence/${uid}/${session}`)
