@@ -17,7 +17,7 @@ import type { Room } from '../types'
 
 export default function Room() {
   const { user } = useAuth()
-  const { currentRoom, setCurrentRoom, setParticipants, isHost, setIsHost, isPresenter, setIsPresenter } = useRoom()
+  const { currentRoom, setCurrentRoom, participants, setParticipants, isHost, setIsHost, isPresenter, setIsPresenter } = useRoom()
   const { roomId } = useParams()
   const navigate = useNavigate()
 
