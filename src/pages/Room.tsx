@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useRoom } from '../context/RoomContext'
 import { webrtcService } from '../services/webrtcService'
+import { get, ref } from 'firebase/database'
+import { db } from '../lib/firebase'
 import Whiteboard from '../components/Whiteboard'
 import PairingQR from '../components/PairingQR'
 import { pairingService } from '../services/pairingService'
@@ -10,10 +12,12 @@ import Chat from '../components/Chat'
 import SharedTimer from '../components/SharedTimer'
 import SolveTogether from '../components/SolveTogether'
 import { sessionService } from '../services/sessionService'
+import { joinRoom } from '../services/roomService'
+import type { Room } from '../types'
 
 export default function Room() {
   const { user } = useAuth()
-  const { currentRoom, setParticipants, isHost, isPresenter } = useRoom()
+  const { currentRoom, setCurrentRoom, setParticipants, isHost, setIsHost, isPresenter, setIsPresenter } = useRoom()
   const { roomId } = useParams()
   const navigate = useNavigate()
 
@@ -28,6 +32,54 @@ export default function Room() {
   const [showSaveModal, setShowSaveModal] = useState(false)
   const [savingMaterials, setSavingMaterials] = useState<string[]>([])
   const localVideoRef = useRef<HTMLVideoElement>(null)
+
+  useEffect(() => {
+    const loadRoom = async () => {
+      if (!roomId || !user) return
+      try {
+        // Fetch room from RTDB
+        const snapshot = await get(ref(db, `rooms/${roomId}`))
+        if (!snapshot.exists()) {
+          setCallError('Room not found')
+          return
+        }
+        const roomData = snapshot.val() as Room
+
+        // Set room in context
+        setCurrentRoom(roomData)
+
+        // Check if user is already a participant
+        const participantSnapshot = await get(ref(db, `rooms/${roomId}/participants/${user.uid}`))
+        if (participantSnapshot.exists()) {
+          // Already joined - just set state
+          setIsHost(roomData.hostId === user.uid)
+          setIsPresenter(roomData.currentPresenterId === user.uid)
+          setParticipants([participantSnapshot.val()])
+          return
+        }
+
+        // Not a participant - join the room
+        const joined = await joinRoom(roomId, user.uid, user.displayName || 'Anonymous')
+        if (!joined) {
+          setCallError('Failed to join room (it may be full)')
+          return
+        }
+
+        // Fetch updated participant data
+        const updatedSnapshot = await get(ref(db, `rooms/${roomId}/participants/${user.uid}`))
+        if (updatedSnapshot.exists()) {
+          setParticipants([updatedSnapshot.val()])
+          if (roomData.hostId === user.uid) {
+            setIsHost(true)
+          }
+        }
+      } catch (err: unknown) {
+        setCallError(err instanceof Error ? err.message : 'Failed to load room')
+      }
+    }
+
+    loadRoom()
+  }, [roomId, user])
 
   useEffect(() => {
     if (!roomId || !currentRoom) return

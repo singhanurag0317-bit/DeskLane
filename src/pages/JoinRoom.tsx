@@ -1,13 +1,14 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { getRoomByCode, joinRoom } from '../services/roomService'
+import { getRoomByCode } from '../services/roomService'
 
 export default function JoinRoom() {
   const { user } = useAuth()
+  const navigate = useNavigate()
   const [code, setCode] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [room, setRoom] = useState<any>(null)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -20,37 +21,13 @@ export default function JoinRoom() {
         setError('Invalid or expired room code')
         return
       }
-      const joined = await joinRoom(found.roomId, user.uid, user.displayName || 'Anonymous')
-      if (!joined) {
-        setError('Room is full (max 6 participants)')
-        return
-      }
-      setRoom(found)
+      // Navigate to room - Room page will handle joining
+      navigate(`/room/${found.roomId}`)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to join room')
     } finally {
       setLoading(false)
     }
-  }
-
-  if (room) {
-    return (
-      <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center p-4">
-        <div className="max-w-md mx-auto bg-white dark:bg-gray-800 rounded-xl shadow-lg p-8 text-center">
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">Joined Room</h2>
-          <p className="text-gray-500 mb-4">{room.name}</p>
-          <p className="text-gray-600 dark:text-gray-400 text-sm mb-6">
-            You are participant {room.participantCount || 1} of 6
-          </p>
-          <button
-            onClick={() => { window.location.href = `/room/${room.roomId}` }}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-medium"
-          >
-            Enter Room
-          </button>
-        </div>
-      </div>
-    )
   }
 
   return (

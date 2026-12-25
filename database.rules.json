@@ -1,15 +1,25 @@
 {
   "rules": {
     "rooms": {
-      ".read": "auth !== null",
       "$roomId": {
         ".read": "auth !== null",
-        ".write": "auth !== null",
+        ".write": "auth !== null && (
+          data.child('hostId').val() === auth.uid ||
+          // Allow write only if you are a participant or host
+          (!data.child('status').exists() || data.child('status').val() === 'active') &&
+          (
+            // Write access: host can write; participants can update their own data
+            data.child('hostId').val() === auth.uid ||
+            data.child('participants').child(auth.uid).exists()
+          )
+        )",
+        "status": {
+          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid"
+        },
         "participants": {
-          ".read": "auth !== null",
-          ".write": "auth !== null && !data.exists() || auth.uid === data.child('uid').val()",
           "$uid": {
-            ".write": "auth !== null && (newData.exists() && newData.child('uid').val() === auth.uid || !data.exists() && newData.child('uid').val() === auth.uid || !newData.exists() && data.child('uid').val() === auth.uid)"
+            ".read": "auth !== null",
+            ".write": "auth !== null && auth.uid === $uid"
           }
         },
         "participantCount": {
@@ -18,29 +28,19 @@
         },
         "boardState": {
           ".read": "auth !== null",
-          ".write": "auth !== null && data.parent().parent().child('currentPresenterId').val() === auth.uid"
+          ".write": "auth !== null && data.parent().child('currentPresenterId').val() === auth.uid"
         },
         "currentPresenterId": {
           ".read": "auth !== null",
-          ".write": "auth !== null && (data.val() === auth.uid || newData.val() === auth.uid)"
-        },
-        "status": {
-          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid"
-        },
-        ".indexOn": ["inviteCode", "status"]
-      }
-    },
-    "users": {
-      "$uid": {
-        ".read": "auth !== null && auth.uid === $uid",
-        ".write": "auth !== null && auth.uid === $uid"
+          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid
+        }
       }
     },
     "pairingCodes": {
       "$code": {
         ".read": "auth !== null",
         ".write": "auth !== null",
-        ".validate": "newData.hasChildren(['roomId', 'phoneNumber', 'createdAt', 'expiresAt'])"
+        ".validate": "newData.hasChildren(['roomId', 'createdAt', 'expiresAt', 'used'])
       }
     }
   }
