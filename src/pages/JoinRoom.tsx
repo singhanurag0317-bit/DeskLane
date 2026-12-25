@@ -21,8 +21,8 @@ export default function JoinRoom() {
         setError('Invalid or expired room code')
         return
       }
-      // Navigate to room - Room page will handle joining
-      navigate(`/room/${found}`)
+      // Navigate to room, carrying the invite code so the join can be server-authorized
+      navigate(`/room/${found}`, { state: { inviteCode: code.trim().toUpperCase() } })
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to join room')
     } finally {

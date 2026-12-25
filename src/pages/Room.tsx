@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useRoom } from '../context/RoomContext'
 import { webrtcService } from '../services/webrtcService'
@@ -19,6 +19,8 @@ export default function Room() {
   const { user } = useAuth()
   const { currentRoom, setCurrentRoom, participants, setParticipants, isHost, setIsHost, isPresenter, setIsPresenter } = useRoom()
   const { roomId } = useParams()
+  const location = useLocation()
+  const inviteCode = (location.state as { inviteCode?: string } | null)?.inviteCode
   const navigate = useNavigate()
 
   const [lobby, setLobby] = useState(true)
@@ -55,7 +57,7 @@ export default function Room() {
         }
 
         // Not a participant - join the room
-        const joined = await joinRoom(roomId, user.uid, user.displayName || 'Anonymous')
+        const joined = await joinRoom(roomId, user.uid, user.displayName || 'Anonymous', inviteCode)
         if (!joined) {
           setCallError('Failed to join room (it may be full)')
           return

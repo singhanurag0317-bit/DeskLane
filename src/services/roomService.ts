@@ -76,29 +76,35 @@ export async function getRoomByCode(code: string): Promise<string | null> {
   return inviteData.roomId
 }
 
-export async function joinRoom(roomId: string, uid: string, displayName: string): Promise<boolean> {
-  const participantCountRef = ref(db, `rooms/${roomId}/participantCount`)
-  const participantsRef = ref(db, `rooms/${roomId}/participants/${uid}`)
+export async function joinRoom(roomId: string, uid: string, displayName: string, inviteCode?: string): Promise<boolean> {
+  const participantsRef = ref(db, `rooms/${roomId}/participants`)
 
   try {
-    const result = await runTransaction(participantCountRef, (current) => {
-      const count = current || 0
-      if (count >= MAX_PARTICIPANTS) return
-      return count + 1
+    // Atomic capacity check: only write if the participant set has room.
+    const result = await runTransaction(participantsRef, (current) => {
+      const participants = current || {}
+      const keys = Object.keys(participants)
+      const limit = 6
+      if (keys.includes(uid)) return current // already a member, no-op success
+      if (keys.length >= limit) return undefined // full, abort
+      return {
+        ...participants,
+        [uid]: {
+          uid,
+          displayName,
+          joinedAt: Date.now(),
+          role: 'participant',
+          isPresenter: false,
+          isMuted: false,
+          hasVideo: false,
+          inviteCode: inviteCode || '',
+        },
+      }
     })
 
     if (!result.committed) return false
 
-    await set(participantsRef, {
-      uid,
-      displayName,
-      joinedAt: Date.now(),
-      role: 'participant',
-      isPresenter: false,
-      isMuted: false,
-      hasVideo: false,
-    })
-
+    // participantCount is host-maintained; the authoritative membership is participants.
     return true
   } catch {
     return false
