@@ -28,7 +28,7 @@
           ".validate": "newData.val() === 'white' || newData.val() === 'dark' || newData.val() === 'dotted'"
         },
         "boardState": {
-          ".write": "auth !== null && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists() && root.child('rooms').child($roomId).child('status').val() !== 'closed' && root.child('rooms').child($roomId).child('currentPresenterId').val() === auth.uid"
+          ".write": "(auth !== null && root.child('rooms').child($roomId).child('participants').child(auth.uid).exists() && root.child('rooms').child($roomId).child('status').val() !== 'closed' && root.child('rooms').child($roomId).child('currentPresenterId').val() === auth.uid) || (auth !== null && root.child('rooms').child($roomId).child('hostId').val() === auth.uid && !newData.exists() && newData.parent().child('status').val() === 'closed')"
         },
         "participantCount": {
           ".validate": false
@@ -78,7 +78,8 @@
           "$pageId": {
             ".write": "auth !== null && !data.exists() && root.child('rooms').child($roomId).child('status').val() !== 'closed' && root.child('pairingCodes').child(newData.child('pairingCode').val()).child('roomId').val() === $roomId && root.child('pairingCodes').child(newData.child('pairingCode').val()).child('used').val() === false && root.child('pairingCodes').child(newData.child('pairingCode').val()).child('expiresAt').val() > now && root.child('rooms').child($roomId).child('participants').child(root.child('pairingCodes').child(newData.child('pairingCode').val()).child('ownerUid').val()).exists() && newData.parent().parent().parent().parent().child('pairingCodes').child(newData.child('pairingCode').val()).child('used').val() === true && newData.parent().parent().parent().parent().child('pairingCodes').child(newData.child('pairingCode').val()).child('usedBy').val() === auth.uid && newData.parent().parent().parent().parent().child('pairingCodes').child(newData.child('pairingCode').val()).child('pageId').val() === $pageId",
             ".validate": "$pageId.matches(/^[1-8]$/) && newData.hasChildren(['roomId','url','uploadedBy','uploadedAt','pairingCode']) && newData.child('roomId').val() === $roomId && newData.child('uploadedBy').val() === auth.uid && newData.child('uploadedAt').isNumber() && newData.child('url').isString() && newData.child('url').val().length <= 262144 && newData.child('url').val().beginsWith('data:image/jpeg;base64,')"
-          }
+          },
+          ".write": "(auth !== null && root.child('rooms').child($roomId).child('hostId').val() === auth.uid && !newData.exists() && newData.parent().child('status').val() === 'closed')"
         },
         "callPresence": {
           "$uid": {

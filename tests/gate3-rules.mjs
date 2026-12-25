@@ -32,6 +32,10 @@ await check('outsider cannot read page',room+'/sharedPages/1',o,'GET',undefined,
 await check('phone cannot read room page after share',room+'/sharedPages/1',phone,'GET',undefined,false)
 await check('eligible room member reads page',room+'/sharedPages/1',g,'GET',undefined,true)
 const second=crypto.randomUUID()
+const expiredPair=crypto.randomUUID()
+await db('pairingCodes/'+expiredPair,'admin','PUT',{...pairing,createdAt:now-700000,expiresAt:now-1000})
+await check('expired pairing cannot be read','pairingCodes/'+expiredPair,phone,'GET',undefined,false)
+await check('expired pairing cannot publish page','',phone,'PATCH',share(expiredPair,'3'),false)
 await check('host creates second token','pairingCodes/'+second,h,'PUT',pairing,true)
 await check('phone cannot invent ninth slot','',phone,'PATCH',share(second,'9'),false)
 await check('phone cannot overwrite prior page','',phone,'PATCH',share(second,'1'),false)
@@ -53,7 +57,8 @@ await check('outsider cannot view session index','sessionIndex/'+id,o,'GET',unde
 await check('outsider cannot view snapshot',sessionPath,o,'GET',undefined,false)
 await check('original guest cannot delete host snapshot','',g,'PATCH',{[sessionPath]:null,[indexPath]:null},false)
 await check('outsider cannot modify snapshot',sessionPath,o,'PUT',{...session,savedBy:o.uid},false)
-await check('host ends room',room,h,'PATCH',{status:'closed',endedAt:Date.now()},true)
+await check('host closes and removes unsaved live content',room,h,'PATCH',{status:'closed',endedAt:Date.now(),sharedPages:null,boardState:null},true)
+const closed=await db(room,'admin');const deleted=!closed.data?.sharedPages&&!closed.data?.boardState;console.log((deleted?'PASS':'FAIL')+' | closed live page data physically removed');if(deleted)pass++;else fail++
 await check('closed room original page inaccessible',room+'/sharedPages/1',h,'GET',undefined,false)
 await check('saved snapshot still accessible',sessionPath,g,'GET',undefined,true)
 // Admin is used only to simulate passage of time in the emulator; no production data.

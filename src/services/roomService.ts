@@ -88,7 +88,7 @@ async function removeMember(roomId: string, uid: string): Promise<void> {
 export const leaveRoom = removeMember
 export const removeParticipant = removeMember
 export async function endRoom(roomId: string): Promise<void> {
-  await update(ref(db, `rooms/${roomId}`), {status: 'closed', endedAt: Date.now()})
+  await update(ref(db, `rooms/${roomId}`), {status: 'closed', endedAt: Date.now(), sharedPages: null, boardState: null})
 }
 export async function setPresenter(roomId: string, targetUid: string): Promise<void> {
   await update(ref(db, `rooms/${roomId}`), {currentPresenterId: targetUid})
