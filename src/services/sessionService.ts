@@ -10,7 +10,8 @@ export class SessionService {
       url: string
       savedBy: string
       savedAt: number
-    }[]
+    }[],
+    participants: string[]
   ): Promise<string> {
     const sessionRef = push(ref(db, `sessions`))
     const sessionId = sessionRef.key!
@@ -22,6 +23,7 @@ export class SessionService {
       endedAt: Date.now(),
       durationSeconds: 3600,
       savedBy: [materials[0]?.savedBy || ''],
+      participants,
       expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
       materials,
     }
@@ -44,6 +46,7 @@ export class SessionService {
         endedAt: v.endedAt as number,
         durationSeconds: v.durationSeconds as number,
         savedBy: v.savedBy as string[],
+        participants: v.participants as string[],
         expiresAt: v.expiresAt as number,
         materials: v.materials as SessionSnapshot['materials'],
       }
@@ -52,7 +55,7 @@ export class SessionService {
     // Filter: user is in savedBy, and not expired
     const now = Date.now()
     return allSessions.filter(
-      (s) => s.savedBy.includes(uid) && s.expiresAt > now
+      (s) => s.participants.includes(uid) && s.expiresAt > now
     )
   }
 
@@ -85,10 +88,11 @@ export class SessionService {
           endedAt: v.endedAt as number,
           durationSeconds: v.durationSeconds as number,
           savedBy: v.savedBy as string[],
+        participants: v.participants as string[],
           expiresAt: v.expiresAt as number,
           materials: v.materials as SessionSnapshot['materials'],
         }
-      }).filter((s) => s.savedBy.includes(uid) && s.expiresAt > now)
+      }).filter((s) => s.participants.includes(uid) && s.expiresAt > now)
 
       callback(sessions)
     })
@@ -99,7 +103,7 @@ export class SessionService {
   async deleteSession(sessionId: string, uid: string): Promise<void> {
     const session = await this.getSession(sessionId)
     if (!session) return
-    if (!session.savedBy.includes(uid)) return
+    if (!session.participants.includes(uid)) return
 
     await remove(ref(db, `sessions/${sessionId}`))
   }

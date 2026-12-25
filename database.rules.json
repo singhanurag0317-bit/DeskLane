@@ -47,9 +47,9 @@
     },
     "sessions": {
       "$sessionId": {
-        ".read": "auth !== null && (data.child(\"savedBy\").hasChildren() && data.child(\"savedBy\").hasAny([auth.uid]) && data.child(\"expiresAt\").val() > now())",
-        ".write": "auth !== null && (data.child(\"savedBy\").hasAny([auth.uid]) || data.child(\"savedBy\").hasChildren() && data.child(\"expiresAt\").val() > now())",
-        ".validate": "newData.hasChildren([\"roomId\", \"endedAt\", \"expiresAt\", \"materials\", \"savedBy\", \"durationSeconds\"])"
+        ".read": "auth !== null && data.child(\"expiresAt\").val() > now() && data.child(\"participants\").hasChild(auth.uid)",
+        ".write": "auth !== null && data.child(\"expiresAt\").val() > now() && data.child(\"participants\").hasChild(auth.uid)",
+        ".validate": "newData.hasChildren([\"roomId\", \"endedAt\", \"expiresAt\", \"materials\", \"savedBy\", \"participants\", \"durationSeconds\"])"
       }
     }
   }

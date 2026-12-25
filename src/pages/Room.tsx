@@ -37,21 +37,17 @@ export default function Room() {
     const loadRoom = async () => {
       if (!roomId || !user) return
       try {
-        // Fetch room from RTDB
-        const snapshot = await get(ref(db, `rooms/${roomId}`))
-        if (!snapshot.exists()) {
-          setCallError('Room not found')
-          return
-        }
-        const roomData = snapshot.val() as Room
-
-        // Set room in context
-        setCurrentRoom(roomData)
-
         // Check if user is already a participant
         const participantSnapshot = await get(ref(db, `rooms/${roomId}/participants/${user.uid}`))
         if (participantSnapshot.exists()) {
-          // Already joined - just set state
+          // Already joined - fetch room data (participant can read room)
+          const snapshot = await get(ref(db, `rooms/${roomId}`))
+          if (!snapshot.exists()) {
+            setCallError('Room not found')
+            return
+          }
+          const roomData = snapshot.val() as Room
+          setCurrentRoom(roomData)
           setIsHost(roomData.hostId === user.uid)
           setIsPresenter(roomData.currentPresenterId === user.uid)
           setParticipants([participantSnapshot.val()])
@@ -64,6 +60,15 @@ export default function Room() {
           setCallError('Failed to join room (it may be full)')
           return
         }
+
+        // Now fetch room data (user is now a participant, so rules allow read)
+        const snapshot = await get(ref(db, `rooms/${roomId}`))
+        if (!snapshot.exists()) {
+          setCallError('Room not found')
+          return
+        }
+        const roomData = snapshot.val() as Room
+        setCurrentRoom(roomData)
 
         // Fetch updated participant data
         const updatedSnapshot = await get(ref(db, `rooms/${roomId}/participants/${user.uid}`))
@@ -199,7 +204,7 @@ export default function Room() {
         savedAt: Date.now(),
       }))
 
-      await sessionService.saveSession(currentRoom.roomId, materials)
+      await sessionService.saveSession(currentRoom.roomId, materials, participants.map(p => p.uid))
       setShowSaveModal(false)
       setSavingMaterials([])
     } catch (err: unknown) {

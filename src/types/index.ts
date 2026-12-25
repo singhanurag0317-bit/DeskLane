@@ -64,6 +64,7 @@ export interface SessionSnapshot {
   endedAt: number
   durationSeconds: number
   savedBy: string[]
+  participants: string[]
   expiresAt: number
   materials: {
     type: 'boardSnapshot' | 'solvedAnswer' | 'sharedResource'

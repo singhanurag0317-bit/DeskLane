@@ -64,7 +64,7 @@ export async function createRoom(
   return { roomId, inviteCode }
 }
 
-export async function getRoomByCode(code: string): Promise<Room | null> {
+export async function getRoomByCode(code: string): Promise<string | null> {
   // Look up invite mapping first (secure, doesn't require reading all rooms)
   const inviteSnapshot = await get(ref(db, `roomInvites/${code.toUpperCase()}`))
   if (!inviteSnapshot.exists()) return null
@@ -72,14 +72,8 @@ export async function getRoomByCode(code: string): Promise<Room | null> {
   const inviteData = inviteSnapshot.val()
   if (inviteData.expiresAt < Date.now()) return null
 
-  // Check room still exists and is active
-  const roomSnapshot = await get(ref(db, `rooms/${inviteData.roomId}`))
-  if (!roomSnapshot.exists()) return null
-
-  const roomData = roomSnapshot.val() as Room
-  if (roomData.status !== 'active') return null
-
-  return roomData
+  // Return just the roomId; join flow will join the participant
+  return inviteData.roomId
 }
 
 export async function joinRoom(roomId: string, uid: string, displayName: string): Promise<boolean> {

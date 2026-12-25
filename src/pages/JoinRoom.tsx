@@ -22,7 +22,7 @@ export default function JoinRoom() {
         return
       }
       // Navigate to room - Room page will handle joining
-      navigate(`/room/${found.roomId}`)
+      navigate(`/room/${found}`)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to join room')
     } finally {
