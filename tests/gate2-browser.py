@@ -78,6 +78,6 @@ with sync_playwright() as p:
     g.goto(BASE+'/join-room');g.get_by_placeholder('ABCDEF').fill(code);g.get_by_role('button',name='Join Room',exact=True).click();wait_text(g,'Check Your Devices');live(g);remote(h);remote(g)
     h.get_by_role('button',name='Remove',exact=True).click()
     h.wait_for_function("()=>!document.querySelector('video[id^=remote-video]')",timeout=12000)
-    g.get_by_role('alert').wait_for(timeout=12000)
+    g.get_by_text('You are no longer a member of this room.',exact=True).wait_for(timeout=12000)
     check('host removal revokes live peer connection')
     b.close()

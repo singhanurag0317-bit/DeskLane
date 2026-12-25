@@ -37,6 +37,7 @@ export default function Room() {
   const [connectionStates, setConnectionStates] = useState<Record<string, string>>({})
   const [videoOn, setVideoOn] = useState(false)
   const [callError, setCallError] = useState<string | null>(null)
+  const [roomError, setRoomError] = useState<string | null>(null)
   const [showPairing, setShowPairing] = useState(false)
   const [pairingCode, setPairingCode] = useState('')
   const [sharedPages, setSharedPages] = useState<SharedPage[]>([])
@@ -49,6 +50,13 @@ export default function Room() {
     if (!roomId || !user) return
     let cancelled = false
     let cleanups: (() => void)[] = []
+    const membershipLost=()=>{
+      if(cancelled)return
+      setRoomError('You are no longer a member of this room.')
+      setLoadedRoomId(null)
+      setCurrentRoom(null)
+      void webrtcService.leaveCall()
+    }
     const loadRoom = async () => {
       try {
         const joined = await joinRoom(roomId, user.uid, user.displayName || 'Anonymous', inviteCode)
@@ -65,16 +73,12 @@ export default function Room() {
         setIsPresenter(data.currentPresenterId === user.uid)
         setPresenterId(data.currentPresenterId)
         cleanups = [
+          onValue(ref(db,`rooms/${roomId}/participants/${user.uid}`),snap=>{if(!snap.exists())membershipLost()},membershipLost),
           onValue(ref(db, `rooms/${roomId}/participants`), snap => {
             const members = Object.values(snap.val() || {}) as RoomParticipant[]
             setParticipants(members)
-            if (!members.some(p => p.uid === user.uid)) {
-              setCurrentRoom(null)
-              setCallError('You are no longer a member of this room.')
-            }
-          }, () => {
-            if (!cancelled) { setCurrentRoom(null); setCallError('You are no longer a member of this room.') }
-          }),
+            if (!members.some(p => p.uid === user.uid)) membershipLost()
+          }, membershipLost),
           onValue(ref(db, `rooms/${roomId}/currentPresenterId`), snap => {
             setPresenterId(snap.val())
             setIsPresenter(snap.val() === user.uid)
@@ -82,7 +86,7 @@ export default function Room() {
           onValue(ref(db, `rooms/${roomId}/status`), snap => setRoomStatus(snap.val()), () => {}),
         ]
       } catch (err) {
-        if (!cancelled) setCallError(err instanceof Error ? err.message : 'Failed to load room.')
+        if (!cancelled) setRoomError(err instanceof Error ? err.message : 'Failed to load room.')
       }
     }
     void loadRoom()
@@ -241,8 +245,8 @@ export default function Room() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
         <div className="text-center">
-          {callError ? <>
-            <p role="alert" className="text-red-600 mb-4">{callError}</p>
+          {roomError ? <>
+            <p role="alert" className="text-red-600 mb-4">{roomError}</p>
             <button onClick={() => navigate('/')} className="px-4 py-2 rounded bg-blue-600 text-white">Back to dashboard</button>
           </> : <>
             <div className="animate-spin h-12 w-12 border-4 border-blue-600 border-t-transparent rounded-full mb-4" />
