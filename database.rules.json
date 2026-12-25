@@ -5,10 +5,8 @@
         ".read": "auth !== null",
         ".write": "auth !== null && (
           data.child('hostId').val() === auth.uid ||
-          // Allow write only if you are a participant or host
           (!data.child('status').exists() || data.child('status').val() === 'active') &&
           (
-            // Write access: host can write; participants can update their own data
             data.child('hostId').val() === auth.uid ||
             data.child('participants').child(auth.uid).exists()
           )
@@ -32,7 +30,11 @@
         },
         "currentPresenterId": {
           ".read": "auth !== null",
-          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid
+          ".write": "auth !== null && data.parent().child('hostId').val() === auth.uid"
+        },
+        "sharedPages": {
+          ".read": "auth !== null",
+          ".write": "auth !== null"
         }
       }
     },
@@ -40,8 +42,12 @@
       "$code": {
         ".read": "auth !== null",
         ".write": "auth !== null",
-        ".validate": "newData.hasChildren(['roomId', 'createdAt', 'expiresAt', 'used'])
+        ".validate": "newData.hasChildren(['roomId', 'createdAt', 'expiresAt', 'used'])"
       }
+    },
+    "sessions": {
+      ".read": "auth !== null",
+      ".write": "auth !== null"
     }
   }
 }
