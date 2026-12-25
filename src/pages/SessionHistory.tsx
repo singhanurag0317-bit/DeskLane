@@ -10,7 +10,6 @@ export default function SessionHistory() {
 
   useEffect(() => {
     if (!user) return
-    setLoading(true)
     const unsubscribe = sessionService.listenForSessions(user.uid, (sessions) => {
       setSessions(sessions)
       setLoading(false)
@@ -35,7 +34,7 @@ export default function SessionHistory() {
   }
 
   const daysRemaining = (expiresAt: number): number => {
-    return Math.ceil((expiresAt - Date.now()) / (1000 * 60 * 60 * 24))
+    return Math.max(0, Math.ceil((expiresAt - Date.now()) / (1000 * 60 * 60 * 24)))
   }
 
   if (loading) {

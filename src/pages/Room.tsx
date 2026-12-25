@@ -79,7 +79,7 @@ export default function Room() {
     }
 
     loadRoom()
-  }, [roomId, user])
+  }, [roomId, user, setCurrentRoom, setParticipants, setIsPresenter, setIsHost])
 
   useEffect(() => {
     if (!roomId || !currentRoom) return

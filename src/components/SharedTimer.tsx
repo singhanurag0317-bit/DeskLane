@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useMemo, useState, useCallback } from 'react'
 import { ref, onValue, set } from 'firebase/database'
 import { db } from '../lib/firebase'
 
@@ -12,7 +12,7 @@ export default function SharedTimer({ roomId, isHost }: SharedTimerProps) {
   const [isRunning, setIsRunning] = useState(false)
   const [mode, setMode] = useState<'pomodoro' | 'break' | 'none'>('none')
 
-  const timerRef = ref(db, `rooms/${roomId}/timer`)
+  const timerRef = useMemo(() => ref(db, `rooms/${roomId}/timer`), [roomId])
 
   useEffect(() => {
     const unsubscribe = onValue(timerRef, (snapshot) => {
@@ -23,7 +23,7 @@ export default function SharedTimer({ roomId, isHost }: SharedTimerProps) {
       setMode(data.mode || 'none')
     })
     return unsubscribe
-  }, [roomId])
+  }, [timerRef])
 
   const startTimer = useCallback((minutes: number, timerMode: 'pomodoro' | 'break') => {
     set(timerRef, {

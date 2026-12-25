@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { ref, onValue, set, push } from 'firebase/database'
 import { db } from '../lib/firebase'
 import { useAuth } from '../context/AuthContext'
@@ -26,8 +26,11 @@ export default function SolveTogether({ roomId, isHost }: SolveTogetherProps) {
   const [answerType, setAnswerType] = useState<'text' | 'image'>('text')
   const [revealed, setRevealed] = useState(false)
 
-  const roundRef = ref(db, `rooms/${roomId}/solveTogether`)
-  const submissionsRef = ref(db, `rooms/${roomId}/solveTogether/submissions`)
+  const roundRef = useMemo(() => ref(db, `rooms/${roomId}/solveTogether`), [roomId])
+  const submissionsRef = useMemo(
+    () => ref(db, `rooms/${roomId}/solveTogether/submissions`),
+    [roomId]
+  )
 
   useEffect(() => {
     const unsubscribeRound = onValue(roundRef, (snapshot) => {
@@ -62,7 +65,7 @@ export default function SolveTogether({ roomId, isHost }: SolveTogetherProps) {
       unsubscribeRound()
       unsubscribeSubmissions()
     }
-  }, [roomId])
+  }, [roundRef, submissionsRef])
 
   useEffect(() => {
     let interval: ReturnType<typeof setInterval>
