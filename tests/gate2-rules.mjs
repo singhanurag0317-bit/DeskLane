@@ -18,8 +18,8 @@ const [h,g,o]=await Promise.all(['host','guest','outsider'].map(account))
 const id='gate2-security',code='S12345',room='rooms/'+id
 const member=(u,slot,host=false)=>({uid:u.uid,displayName:'Tester',joinedAt:now,role:host?'host':'participant',isPresenter:host,isMuted:false,hasVideo:false,slot,...(host?{}:{inviteCode:code})})
 const data={roomId:id,name:'Gate2 rules',subject:'QA',description:'test',hostId:h.uid,currentPresenterId:h.uid,status:'active',inviteCode:code,inviteExpiresAt:now+3600000,createdAt:now,participantLimit:6,theme:'light',boardBackground:'white',studyMode:'discussion',sessionDuration:25,participants:{[h.uid]:member(h,'0',true)},slots:{0:h.uid}}
-await check('host creates room and invite','',h,'PATCH',{[room]:data,['roomInvites/'+code]:{roomId:id,expiresAt:data.inviteExpiresAt}},true)
-await check('guest claims seat',room,g,'PATCH',{['participants/'+g.uid]:member(g,'1'),'slots/1':g.uid},true)
+await check('host creates room and invite','',h,'PATCH',{[room]:data,['roomInvites/'+code]:{roomId:id,expiresAt:data.inviteExpiresAt},['userRooms/'+h.uid+'/'+id]:true},true)
+await check('guest claims seat','',g,'PATCH',{[room+'/participants/'+g.uid]:member(g,'1'),[room+'/slots/1']:g.uid,['userRooms/'+g.uid+'/'+id]:true},true)
 await check('host call presence',room+'/callPresence/'+h.uid+'/host1',h,'PUT',{joinedAt:now},true)
 await check('guest call presence',room+'/callPresence/'+g.uid+'/guest1',g,'PUT',{joinedAt:now},true)
 await check('outsider cannot signal presence',room+'/callPresence/'+o.uid+'/outsider1',o,'PUT',{joinedAt:now},false)

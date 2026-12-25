@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from './context/AuthContext'
 import Auth from './pages/Auth'
 import ProtectedRoute from './components/ProtectedRoute'
@@ -9,8 +9,14 @@ import Room from './pages/Room'
 import SessionHistory from './pages/SessionHistory'
 import PhoneCapture from './pages/PhoneCapture'
 
+function AuthEntry(){
+  const {user}=useAuth();const location=useLocation()
+  const from=(location.state as {from?:string}|null)?.from
+  const destination=from?.startsWith('/phone-capture?code=')?from:'/'
+  return user?<Navigate to={destination} replace/>:<Auth/>
+}
 export default function App() {
-  const { user, loading } = useAuth()
+  const { loading } = useAuth()
 
   if (loading) {
     return (
@@ -23,7 +29,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/auth" element={user ? <Navigate to="/" replace /> : <Auth />} />
+        <Route path="/auth" element={<AuthEntry />} />
         <Route element={<ProtectedRoute />}>
           <Route index element={<Dashboard />} />
           <Route path="create-room" element={<CreateRoom />} />

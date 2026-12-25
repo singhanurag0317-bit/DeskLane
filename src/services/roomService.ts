@@ -33,6 +33,7 @@ export async function createRoom(hostId: string, hostName: string, data: {
   await update(ref(db), {
     [`rooms/${roomId}`]: {...room, participants: {[hostId]: host}, slots: {'0': hostId}},
     [`roomInvites/${inviteCode}`]: {roomId, expiresAt},
+    [`userRooms/${hostId}/${roomId}`]: true,
   })
   return {roomId, inviteCode}
 }
@@ -58,9 +59,10 @@ export async function joinRoom(roomId: string, uid: string, displayName: string,
       isPresenter: false, isMuted: false, hasVideo: false, slot, inviteCode
     }
     try {
-      await update(ref(db, `rooms/${roomId}`), {
-        [`participants/${uid}`]: member,
-        [`slots/${slot}`]: uid,
+      await update(ref(db), {
+        [`rooms/${roomId}/participants/${uid}`]: member,
+        [`rooms/${roomId}/slots/${slot}`]: uid,
+        [`userRooms/${uid}/${roomId}`]: true,
       })
       return true
     } catch {
@@ -72,16 +74,15 @@ export async function joinRoom(roomId: string, uid: string, displayName: string,
 
 async function removeMember(roomId: string, uid: string): Promise<void> {
   const roomRef = ref(db, `rooms/${roomId}`)
-  const snap = await get(roomRef)
-  if (!snap.exists()) return
-  const room = snap.val()
-  if (room.hostId === uid) { await endRoom(roomId); return }
-  const member = room.participants?.[uid] as RoomParticipant | undefined
+  const [hostSnap,memberSnap,presenterSnap]=await Promise.all([get(ref(db,`rooms/${roomId}/hostId`)),get(ref(db,`rooms/${roomId}/participants/${uid}`)),get(ref(db,`rooms/${roomId}/currentPresenterId`))])
+  const hostId=hostSnap.val() as string
+  if (hostId === uid) { await endRoom(roomId); return }
+  const member = memberSnap.val() as RoomParticipant | undefined
   if (!member) return
   const writes: Record<string, string | null> = {
     [`participants/${uid}`]: null, [`slots/${member.slot}`]: null,
   }
-  if (room.currentPresenterId === uid) writes.currentPresenterId = room.hostId
+  if (presenterSnap.val() === uid) writes.currentPresenterId = hostId
   await update(roomRef, writes)
 }
 export const leaveRoom = removeMember

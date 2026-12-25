@@ -61,16 +61,11 @@ export interface ChatMessage {
 export interface SessionSnapshot {
   sessionId: string
   roomId: string
+  roomName: string
   startedAt: number
   endedAt: number
   durationSeconds: number
-  savedBy: string[]
-  participants: Record<string, true>
+  savedBy: string
   expiresAt: number
-  materials: {
-    type: 'boardSnapshot' | 'solvedAnswer' | 'sharedResource'
-    url: string
-    savedBy: string
-    savedAt: number
-  }[]
+  materials: Record<string,{pageId:string;url:string}>
 }

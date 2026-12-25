@@ -1,153 +1,33 @@
-import { useState, useEffect, useRef } from 'react'
-import { ref, set } from 'firebase/database'
-import { db } from '../lib/firebase'
-import { storage } from '../lib/firebase'
-import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
-import { pairingService } from '../services/pairingService'
-
-export default function PhoneCapture() {
-  const [roomId, setRoomId] = useState('')
-  const [code, setCode] = useState('')
-  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null)
-  const [capturing, setCapturing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const videoRef = useRef<HTMLVideoElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-
-  useEffect(() => {
-    const urlParams = new URLSearchParams(window.location.search)
-    const codeParam = urlParams.get('code')
-    if (codeParam) {
-      setCode(codeParam)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!code) return
-    const validate = async () => {
-      try {
-        const pairing = await pairingService.validatePairingCode(code)
-        if (!pairing) {
-          setError('Invalid or expired pairing code')
-          return
-        }
-        setRoomId(pairing.roomId)
-      } catch {
-        setError('Failed to validate pairing code')
-      }
-    }
-    validate()
-  }, [code])
-
-  const startCamera = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true })
-      setCameraStream(stream)
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream
-        await videoRef.current.play()
-      }
-      setCapturing(true)
-    } catch {
-      setError('Camera access denied. Please allow camera permission.')
-    }
+import { useEffect,useRef,useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
+import { pairingService,type PairingCode } from '../services/pairingService'
+import { encodeJpeg } from '../services/notebookImage'
+export default function PhoneCapture(){
+  const {user}=useAuth();const [params]=useSearchParams();const code=params.get('code')||''
+  const [pair,setPair]=useState<PairingCode|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState('')
+  const [stream,setStream]=useState<MediaStream|null>(null),[preview,setPreview]=useState(''),[busy,setBusy]=useState(false),[shared,setShared]=useState(false)
+  const video=useRef<HTMLVideoElement>(null)
+  useEffect(()=>{let alive=true;void pairingService.validatePairingCode(code).then(data=>{if(alive){setPair(data);setLoading(false);if(!data)setError('Invalid, expired or already used pairing link.')}});return()=>{alive=false}},[code])
+  useEffect(()=>{if(video.current&&stream){video.current.srcObject=stream;void video.current.play().catch(()=>{})}return()=>{stream?.getTracks().forEach(t=>t.stop())}},[stream])
+  const start=async()=>{try{setError('');setStream(await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false}))}catch{setError('Camera permission denied or device unavailable.')}}
+  const capture=()=>{
+    const v=video.current;if(!v||!v.videoWidth||!v.videoHeight){setError('Camera not ready. Try again in a moment.');return}
+    try{const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d')!.drawImage(v,0,0);setPreview(encodeJpeg(c));setError('')}catch(e){setError(e instanceof Error?e.message:'Capture failed')}
   }
-
-  const capturePhoto = async () => {
-    if (!cameraStream || !canvasRef.current || !roomId) return
-
-    const video = videoRef.current
-    if (!video) return
-
-    // Wait for the video element to report real dimensions (metadata loaded)
-    if (!video.videoWidth || !video.videoHeight) {
-      setError('Camera not ready. Please wait a moment and try again.')
-      return
-    }
-
-    const canvas = canvasRef.current
-    canvas.width = video.videoWidth
-    canvas.height = video.videoHeight
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.drawImage(video, 0, 0)
-
-    const blob = await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob(resolve, 'image/jpeg', 0.9)
-    })
-    if (!blob) return
-
-    try {
-      const id = crypto.randomUUID()
-      const fileStorageRef = storageRef(storage, `rooms/${roomId}/uploads/${id}.jpg`)
-      await uploadBytes(fileStorageRef, blob)
-      const url = await getDownloadURL(fileStorageRef)
-
-      await set(ref(db, `rooms/${roomId}/sharedPages/${id}`), {
-        id,
-        roomId,
-        url,
-        uploadedBy: 'phone',
-        uploadedAt: Date.now(),
-        perspectiveCorrected: false,
-      })
-      // Mark the pairing code used so it cannot be reused
-      await pairingService.markCodeUsed(code)
-    } catch {
-      setError('Failed to upload photo')
-    }
+  const share=async()=>{
+    if(!user||!preview)return;setBusy(true)
+    try{await pairingService.sharePage(code,user.uid,preview);setShared(true);setStream(null);setError('')}catch(e){setError(e instanceof Error?e.message:'Share failed')}finally{setBusy(false)}
   }
-
-  if (!code || !roomId) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 p-4">
-        <div className="text-center">
-          <div className="animate-spin h-8 w-8 border-4 border-blue-600 border-t-transparent rounded-full mb-4 mx-auto" />
-          <p className="text-gray-500 dark:text-gray-400">Validating pairing code...</p>
-        </div>
-      </div>
-    )
-  }
-
-  return (
-    <div className="min-h-screen flex flex-col bg-gray-50 dark:bg-gray-900 p-4">
-      <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-4 text-center">Pair Device</h1>
-      {error && <p className="text-red-500 text-center mb-4">{error}</p>}
-      {!capturing && !cameraStream && (
-        <div className="flex justify-center">
-          <button
-            onClick={startCamera}
-            className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium"
-          >
-            Start Camera
-          </button>
-        </div>
-      )}
-      {capturing && cameraStream && (
-        <div className="max-w-2xl mx-auto">
-          <video
-            ref={videoRef}
-            autoPlay
-            muted
-            className="w-full max-w-md rounded-lg mb-4 border border-gray-300"
-          />
-          <div className="flex justify-center gap-4">
-            <button
-              onClick={capturePhoto}
-              className="px-6 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium"
-            >
-              Capture & Upload
-            </button>
-            <button
-              onClick={() => setCapturing(false)}
-              className="px-6 py-2 bg-gray-300 hover:bg-gray-400 text-gray-900 rounded-lg font-medium"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-      <canvas ref={canvasRef} className="hidden" />
-    </div>
-  )
+  return <main className="min-h-screen bg-gray-100 p-4 flex flex-col items-center gap-4 text-gray-900">
+    <h1 className="text-2xl font-bold">Pair Device</h1>
+    {loading&&<p>Validating pairing link…</p>}
+    {error&&<p role="alert">{error}</p>}
+    {shared?<p role="status">Page shared successfully. Return to your study room.</p>:pair&&<>
+      {!stream&&<button onClick={()=>void start()}>Start Camera</button>}
+      {stream&&<video ref={video} autoPlay muted playsInline hidden={!!preview} className="max-w-full rounded" data-testid="phone-preview"/>}
+      {stream&&!preview&&<button onClick={capture}>Capture Page</button>}
+      {preview&&<><img src={preview} alt="Captured page preview" className="max-w-full max-h-96"/><button onClick={()=>setPreview('')}>Retake</button><button disabled={busy} onClick={()=>void share()}>{busy?'Sharing…':'Share Page'}</button></>}
+    </>}
+  </main>
 }

@@ -3,11 +3,11 @@ import { useNavigate, useParams, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useRoom } from '../context/RoomContext'
 import { webrtcService } from '../services/webrtcService'
-import { get, ref, onValue } from 'firebase/database'
+import { get, ref, onValue, set } from 'firebase/database'
 import { db } from '../lib/firebase'
 import Whiteboard from '../components/Whiteboard'
 import PairingQR from '../components/PairingQR'
-import { pairingService } from '../services/pairingService'
+import { pairingService, type SharedPage } from '../services/pairingService'
 import Chat from '../components/Chat'
 import SharedTimer from '../components/SharedTimer'
 import SolveTogether from '../components/SolveTogether'
@@ -36,9 +36,10 @@ export default function Room() {
   const [callError, setCallError] = useState<string | null>(null)
   const [showPairing, setShowPairing] = useState(false)
   const [pairingCode, setPairingCode] = useState('')
-  const [sharedPages, setSharedPages] = useState<any[]>([])
+  const [sharedPages, setSharedPages] = useState<SharedPage[]>([])
   const [showSaveModal, setShowSaveModal] = useState(false)
   const [savingMaterials, setSavingMaterials] = useState<string[]>([])
+  const [saving,setSaving]=useState(false)
   const localVideoRef = useRef<HTMLVideoElement>(null)
 
   useEffect(() => {
@@ -187,9 +188,9 @@ export default function Room() {
   }
 
   const handlePairPhone = async () => {
-    if (!currentRoom) return
+    if (!currentRoom || !user) return
     try {
-      const code = await pairingService.generatePairingCode(currentRoom.roomId)
+      const code = await pairingService.generatePairingCode(currentRoom.roomId,user.uid)
       setPairingCode(code)
       setShowPairing(true)
     } catch (err: unknown) {
@@ -198,30 +199,19 @@ export default function Room() {
   }
 
   const handleSaveSession = async (selectedMaterials: string[]) => {
-    if (!currentRoom || !user) return
-    setSavingMaterials(selectedMaterials)
-
+    if (!currentRoom || !user || saving) return
+    setSaving(true)
     try {
-      const materials = selectedMaterials.map((url) => ({
-        type: 'sharedResource' as const,
-        url,
-        savedBy: user.uid,
-        savedAt: Date.now(),
-      }))
-
-      await sessionService.saveSession(currentRoom.roomId, materials, participants.map(p => p.uid))
-      setShowSaveModal(false)
-      setSavingMaterials([])
+      await sessionService.saveSession(currentRoom.roomId, selectedMaterials, user.uid)
+      setShowSaveModal(false);setSavingMaterials([])
       await leaveRoom()
-    } catch (err: unknown) {
-      setCallError(err instanceof Error ? err.message : 'Failed to save session')
-      setSavingMaterials([])
-    }
+    } catch(err) {setCallError(err instanceof Error?err.message:'Unable to save session')}
+    finally{setSaving(false)}
   }
 
   const handleLeaveWithSave = () => {
     if (!currentRoom) return
-    const materials = sharedPages.map((p) => p.url)
+    const materials = sharedPages.map((p) => p.id)
     if (materials.length > 0) {
       setSavingMaterials(materials)
       setShowSaveModal(true)
@@ -307,6 +297,12 @@ export default function Room() {
           </>}
         </div>)}
       </div>
+      {sharedPages.length>0&&<section className="flex items-center gap-2 overflow-x-auto bg-gray-800 p-2" aria-label="Shared notebook pages">
+        {sharedPages.map(page=><button key={page.id} disabled={presenterId!==user?.uid} onClick={()=>void runHostAction(()=>set(ref(db,`rooms/${currentRoom.roomId}/boardState/activePage`),page.id))} aria-label={`Open notebook page ${page.id}`}>
+          <img src={page.url} alt={`Shared page ${page.id}`} className="w-20 h-24 object-contain bg-white rounded border"/>
+        </button>)}
+        {presenterId===user?.uid&&<button onClick={()=>void runHostAction(()=>set(ref(db,`rooms/${currentRoom.roomId}/boardState/activePage`),'plain'))}>Blank whiteboard</button>}
+      </section>}
       {lobby ? (
         <div className="flex-1 flex flex-col items-center justify-center p-6">
           <div className="max-w-2xl w-full bg-gray-800 rounded-xl shadow-2xl p-8 text-center border border-gray-700">
@@ -438,23 +434,6 @@ export default function Room() {
         <PairingQR code={pairingCode} onClose={() => setShowPairing(false)} />
       )}
 
-      {/* Shared Pages Gallery */}
-      {sharedPages.length > 0 && (
-        <div className="absolute top-4 left-4 z-20 flex gap-2 overflow-x-auto px-4">
-          {sharedPages.map((page) => (
-            <img
-              key={page.id}
-              src={page.url}
-              alt="Shared page"
-              className="w-24 h-32 object-cover rounded-lg border-2 border-blue-500 cursor-pointer shadow-lg"
-              onClick={() => {
-                // Could add page to whiteboard here
-              }}
-            />
-          ))}
-        </div>
-      )}
-
       {/* Save Session Modal */}
       {showSaveModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -463,6 +442,7 @@ export default function Room() {
             <p className="text-gray-500 dark:text-gray-400 mb-6">
               Select which shared pages to save for 7-day history:
             </p>
+            {callError&&<p role="alert" className="text-red-600">{callError}</p>}
             <div className="space-y-3 mb-6">
               {sharedPages.map((page) => (
                 <div key={page.id} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700 rounded-lg border border-gray-200 dark:border-gray-600">
@@ -474,12 +454,12 @@ export default function Room() {
                   <label className="flex items-center gap-2 cursor-pointer text-sm text-gray-700 dark:text-gray-300">
                     <input
                       type="checkbox"
-                      defaultChecked
+                      checked={savingMaterials.includes(page.id)}
                       onChange={(e) => {
                         if (e.target.checked) {
-                          setSavingMaterials((prev) => [...prev, page.url])
+                          setSavingMaterials((prev) => [...prev, page.id])
                         } else {
-                          setSavingMaterials((prev) => prev.filter((u) => u !== page.url))
+                          setSavingMaterials((prev) => prev.filter((u) => u !== page.id))
                         }
                       }}
                       className="rounded text-blue-600 focus:ring-blue-500"
@@ -497,11 +477,11 @@ export default function Room() {
                 Discard All
               </button>
               <button
-                onClick={() => handleSaveSession(savingMaterials.length > 0 ? savingMaterials : sharedPages.map((p) => p.url))}
-                disabled={savingMaterials.length === 0}
+                onClick={() => handleSaveSession(savingMaterials)}
+                disabled={saving||savingMaterials.length === 0}
                 className="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium disabled:opacity-50"
               >
-                Save Selected
+                {saving?'Saving…':'Save Selected'}
               </button>
             </div>
           </div>

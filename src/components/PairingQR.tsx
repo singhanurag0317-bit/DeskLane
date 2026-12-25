@@ -30,14 +30,14 @@ export default function PairingQR({ code, onClose }: PairingQRProps) {
         </div>
 
         <div className="mb-6">
-          <div className="text-xs font-mono text-gray-400 mb-1">Temporary Code</div>
+          <div className="text-xs font-mono text-gray-400 mb-1">Single-use pairing link</div>
           <div className="bg-gray-100 dark:bg-gray-700 px-3 py-2 rounded text-lg font-bold text-center text-blue-600 border border-blue-200 dark:border-blue-500">
-            {code}
+            <a data-testid="pairing-link" href={`${window.location.origin}/phone-capture?code=${encodeURIComponent(code)}`} target="_blank" rel="noreferrer">Open phone capture link</a>
           </div>
         </div>
 
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          Code expires in 10 minutes. Keep your phone on the same network.
+          Code expires in 10 minutes. Sign in on your phone. Camera access requires a reachable HTTPS site.
         </p>
       </div>
     </div>
