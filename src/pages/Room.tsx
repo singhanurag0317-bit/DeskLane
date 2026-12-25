@@ -29,7 +29,9 @@ export default function Room() {
   const [copied, setCopied] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
-  const [audioMuted, setAudioMuted] = useState(false)
+  const [audioMuted, setAudioMuted] = useState(true)
+  const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({})
+  const [connectionStates, setConnectionStates] = useState<Record<string, string>>({})
   const [videoOn, setVideoOn] = useState(false)
   const [callError, setCallError] = useState<string | null>(null)
   const [showPairing, setShowPairing] = useState(false)
@@ -90,19 +92,12 @@ export default function Room() {
     if (!roomId || !currentRoom) return
 
     webrtcService.setCallbacks({
-      onRemoteStream: (uid: string, stream: MediaStream) => {
-        const videoEl = document.getElementById(`remote-video-${uid}`) as HTMLVideoElement | null
-        if (videoEl) {
-          videoEl.srcObject = stream
-          videoEl.play()
-        }
+      onRemoteStream: (uid, stream) => setRemoteStreams(prev => ({ ...prev, [uid]: stream })),
+      onPeerLeft: uid => {
+        setRemoteStreams(prev => { const next = {...prev}; delete next[uid]; return next })
+        setConnectionStates(prev => { const next = {...prev}; delete next[uid]; return next })
       },
-      onPeerLeft: (_uid: string) => {
-        const videoEl = document.getElementById(`remote-video-${_uid}`) as HTMLVideoElement | null
-        if (videoEl) {
-          videoEl.srcObject = null
-        }
-      },
+      onConnection: (uid, state) => setConnectionStates(prev => ({...prev,[uid]:state})),
       onError: (_uid: string | null, error: string) => {
         setCallError(error)
         setTimeout(() => setCallError(null), 5000)
@@ -119,6 +114,7 @@ export default function Room() {
 
     return () => {
       unsubscribe()
+      void webrtcService.leaveCall()
     }
   }, [roomId, currentRoom])
 
@@ -127,6 +123,7 @@ export default function Room() {
       const stream = await webrtcService.initLocalMedia({ video: true, audio: true })
       setLocalStream(stream)
       setVideoOn(true)
+      setAudioMuted(false)
     } catch (err: unknown) {
       setCallError(err instanceof Error ? err.message : 'Camera/mic access failed')
     }
@@ -135,10 +132,12 @@ export default function Room() {
   const enterRoom = async () => {
     if (!currentRoom || !user) return
 
-    // If no stream, join without media (audio-only or no media)
-    const stream = localStream
     try {
-      await webrtcService.joinCall(currentRoom.roomId, user.uid, stream ?? (await webrtcService.initLocalMedia({ video: false, audio: true })))
+      const stream = localStream ?? new MediaStream()
+      setLocalStream(stream)
+      await webrtcService.joinCall(currentRoom.roomId, user.uid, stream)
+      await webrtcService.muteAudio(!stream.getAudioTracks().some(t=>t.enabled))
+      await webrtcService.toggleVideo(stream.getVideoTracks().some(t=>t.enabled))
       setLobby(false)
     } catch (err: unknown) {
       setCallError(err instanceof Error ? err.message : 'Failed to enter call')
@@ -172,14 +171,19 @@ export default function Room() {
 
   const handleMute = async () => {
     const newMuted = !audioMuted
-    await webrtcService.muteAudio(newMuted)
-    setAudioMuted(newMuted)
+    try {
+      await webrtcService.muteAudio(newMuted)
+      setAudioMuted(newMuted)
+      setLocalStream(webrtcService.getLocalStream())
+    } catch(err) {setCallError(err instanceof Error?err.message:'Microphone unavailable')}
   }
-
   const handleVideo = async () => {
     const newVideo = !videoOn
-    await webrtcService.toggleVideo(newVideo)
-    setVideoOn(newVideo)
+    try {
+      await webrtcService.toggleVideo(newVideo)
+      setVideoOn(newVideo)
+      setLocalStream(webrtcService.getLocalStream())
+    } catch(err) {setCallError(err instanceof Error?err.message:'Camera unavailable')}
   }
 
   const handlePairPhone = async () => {
@@ -243,7 +247,7 @@ export default function Room() {
   }
 
   const muteIcon = audioMuted ? '🔇' : '🎙️'
-  const videoIcon = videoOn ? '📹' : '📹'
+  const videoIcon = videoOn ? '📹' : '🚫'
 
   return (
     <div className="min-h-screen bg-gray-900 text-white flex flex-col">
@@ -265,13 +269,13 @@ export default function Room() {
             roomStatus === 'locked' ? unlockRoom(currentRoom.roomId) : lockRoom(currentRoom.roomId)
           )} className="px-3 py-2 rounded border border-gray-600">{roomStatus === 'locked' ? 'Unlock room' : 'Lock room'}</button>}
           <button
-            onClick={handleMute}
+            onClick={handleMute} disabled={lobby} aria-label={audioMuted ? "Unmute microphone" : "Mute microphone"}
             className={`p-2 rounded-lg hover:bg-gray-700 ${audioMuted ? 'text-red-400' : 'text-gray-300'}`}
           >
             {muteIcon}
           </button>
           <button
-            onClick={handleVideo}
+            onClick={handleVideo} disabled={lobby} aria-label={videoOn ? "Turn camera off" : "Turn camera on"}
             className={`p-2 rounded-lg hover:bg-gray-700 ${videoOn ? 'text-green-400' : 'text-gray-300'}`}
           >
             {videoIcon}
@@ -315,6 +319,7 @@ export default function Room() {
                 {localStream ? (
                   <video
                     ref={localVideoRef}
+                    data-testid="local-video"
                     autoPlay
                     muted
                     playsInline
@@ -375,6 +380,7 @@ export default function Room() {
                 <div className="absolute bottom-6 left-6 w-48 h-36 bg-black rounded-lg overflow-hidden border border-gray-600 z-10 shadow-lg">
                   <video
                     ref={localVideoRef}
+                    data-testid="local-video"
                     autoPlay
                     muted
                     playsInline
@@ -388,16 +394,17 @@ export default function Room() {
 
               <div className="flex-1 overflow-y-auto p-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                  {webrtcService.getRemoteStreams().map(([uid]) => (
+                  {Object.entries(remoteStreams).map(([uid, stream]) => (
                     <div key={uid} className="bg-black rounded-lg overflow-hidden relative group aspect-video">
                       <video
                         id={`remote-video-${uid}`}
+                        ref={el => { if(el && el.srcObject!==stream) {el.srcObject=stream; void el.play().catch(()=>{})} }}
                         autoPlay
                         playsInline
                         className="w-full h-full object-cover"
                       />
                       <div className="absolute bottom-0 left-0 w-full bg-black/60 px-2 py-1 text-xs text-gray-300">
-                        {uid}
+                        {participants.find(p=>p.uid===uid)?.displayName || uid} · {connectionStates[uid] || "Connecting"}
                       </div>
                     </div>
                   ))}

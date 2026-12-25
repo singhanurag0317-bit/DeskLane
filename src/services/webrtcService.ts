@@ -1,311 +1,176 @@
-import { ref, onValue, set } from 'firebase/database'
+import { ref, onValue, set, push, remove, onDisconnect, serverTimestamp, type Unsubscribe } from 'firebase/database'
 import { db } from '../lib/firebase'
 
-interface WebRTCServiceState {
-  localStream?: MediaStream | null
-  remoteStreams?: Map<string, MediaStream>
-  peerConnections?: Map<string, RTCPeerConnection>
-  onRemoteStream?: (uid: string, stream: MediaStream) => void
-  onPeerLeft?: (uid: string) => void
-  onError?: (uid: string | null, error: string) => void
-}
-
-const ICE_SERVERS: RTCIceServer[] = [
-  { urls: 'stun:stun.l.google.com:19302' },
-]
+type Signal = { fromSession: string; type: 'offer'|'answer'|'candidate'; payload: string; sentAt: number }
+type Peer = { pc: RTCPeerConnection; session: string; candidates: RTCIceCandidateInit[]; chain: Promise<void>; stream: MediaStream; senders: Map<string, RTCRtpSender> }
+type Callbacks = { onRemoteStream?: (uid:string,stream:MediaStream)=>void; onPeerLeft?: (uid:string)=>void; onError?: (uid:string|null,error:string)=>void; onConnection?: (uid:string,state:RTCPeerConnectionState)=>void }
+const emulatorMode = import.meta.env.VITE_USE_EMULATORS === 'true'
+// Optional isolated local relay for CI environments that expose no network
+// interfaces to Chromium. These demo credentials are never used in production.
+const configuration: RTCConfiguration = emulatorMode
+  ? import.meta.env.VITE_LOCAL_TEST_TURN === 'true'
+    ? {iceServers:[{urls:'turn:127.0.0.1:3478',username:'test',credential:'test'}],iceTransportPolicy:'relay'}
+    : {iceServers:[]}
+  : {iceServers:[{urls:'stun:stun.l.google.com:19302'}]}
 
 export class WebRTCService {
   private localStream: MediaStream | null = null
-  private remoteStreams = new Map<string, MediaStream>()
-  private peerConnections = new Map<string, RTCPeerConnection>()
-  private callbacks: WebRTCServiceState | null = null
+  private peers = new Map<string, Peer>()
+  private remoteSessions = new Map<string,string>()
+  private callbacks: Callbacks = {}
   private roomId = ''
-  private localUid = ''
+  private uid = ''
+  private session = ''
+  private subscriptions: Unsubscribe[] = []
+  private processed = new Set<string>()
 
-  async initLocalMedia(mediaConstraints: MediaStreamConstraints = { video: true, audio: true }): Promise<MediaStream> {
-    try {
-      this.localStream = await navigator.mediaDevices.getUserMedia(mediaConstraints)
-      return this.localStream
-    } catch (err) {
-      throw new Error(err instanceof Error ? err.message : 'Failed to access camera/microphone')
-    }
-  }
-
-  async audioOnlyMode(): Promise<void> {
-    if (!this.localStream) return
-    const videoTrack = this.localStream.getVideoTracks()[0]
-    if (videoTrack) videoTrack.enabled = false
-  }
-
-  async videoOn(): Promise<void> {
-    if (!this.localStream) return
-    const videoTrack = this.localStream.getVideoTracks()[0]
-    if (videoTrack) videoTrack.enabled = true
-  }
-
-  setCallbacks(callbacks: Partial<WebRTCServiceState>): void {
-    this.callbacks = { ...this.callbacks, ...callbacks }
-  }
-
-  private getConfiguration(): RTCConfiguration {
-    return { iceServers: ICE_SERVERS }
-  }
-
-  async joinCall(roomId: string, uid: string, localStream: MediaStream): Promise<void> {
-    this.roomId = roomId
-    this.localUid = uid
-    this.localStream = localStream
-
-    // Set up signaling listener: each slot holds messages exchanged with that peer.
-    const signalingRef = ref(db, `rooms/${roomId}/signaling`)
-    onValue(signalingRef, (snapshot) => {
-      const data = snapshot.val()
-      if (!data) return
-
-      for (const [peerUid, peerData] of Object.entries(data)) {
-        if (peerUid === uid) continue
-        const peerDataObj = peerData as Record<string, unknown>
-        if (peerDataObj.type === 'offer') {
-          this.handleOffer(peerUid, peerDataObj as unknown as RTCSessionDescriptionInit)
-        } else if (peerDataObj.type === 'answer') {
-          this.handleAnswer(peerUid, peerDataObj as unknown as RTCSessionDescriptionInit)
-        } else if (peerDataObj.type === 'candidate') {
-          this.handleCandidate(peerUid, peerDataObj as RTCIceCandidateInit)
-        }
-      }
-    })
-
-    // Listen for participants: create a PC with the deterministic initiator role.
-    const participantsRef = ref(db, `rooms/${roomId}/participants`)
-    onValue(participantsRef, (snapshot) => {
-      const participants = snapshot.val()
-      if (!participants) return
-      for (const peerUid of Object.keys(participants)) {
-        if (peerUid === uid) continue
-        if (!this.peerConnections.has(peerUid)) {
-          // Deterministic initiator: the smaller uid offers, the larger answers.
-          // This avoids glare when both sides react to the same participant list.
-          const isInitiator = uid < peerUid
-          this.createPeerConnection(peerUid, isInitiator)
-        }
-      }
-      // Clean up peers who left
-      for (const peerUid of Array.from(this.peerConnections.keys())) {
-        if (!participants[peerUid]) {
-          this.removePeer(peerUid)
-        }
-      }
-    })
-  }
-
-  private async createPeerConnection(peerUid: string, isInitiator: boolean): Promise<RTCPeerConnection> {
-    const pc = new RTCPeerConnection(this.getConfiguration())
-
-    // Add local tracks
-    if (this.localStream) {
-      this.localStream.getTracks().forEach((track) => {
-        pc.addTrack(track, this.localStream!)
-      })
-    }
-
-    // Handle incoming remote stream
-    pc.ontrack = (event) => {
-      const [remoteStream] = event.streams
-      if (remoteStream) {
-        this.remoteStreams.set(peerUid, remoteStream)
-        this.callbacks?.onRemoteStream?.(peerUid, remoteStream)
-      }
-    }
-
-    // Handle ICE connection state
-    pc.oniceconnectionstatechange = () => {
-      if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
-        this.callbacks?.onError?.(peerUid, `Connection ${pc.connectionState}`)
-      }
-    }
-
-    // Handle ICE candidates
-    pc.onicecandidate = (event) => {
-      if (event.candidate) {
-        set(ref(db, `rooms/${this.roomId}/signaling/${peerUid}`), {
-          type: 'candidate',
-          from: this.localUid,
-          candidate: event.candidate,
-          timestamp: Date.now(),
-        })
-      }
-    }
-
-    this.peerConnections.set(peerUid, pc)
-
-    if (isInitiator) {
-      const offer = await pc.createOffer()
-      await pc.setLocalDescription(offer)
-
-      set(ref(db, `rooms/${this.roomId}/signaling/${peerUid}`), {
-        type: 'offer',
-        from: this.localUid,
-        sdp: offer.sdp,
-        timestamp: Date.now(),
-      })
-    }
-
-    return pc
-  }
-
-  private async handleOffer(peerUid: string, offer: RTCSessionDescriptionInit): Promise<void> {
-    let pc = this.peerConnections.get(peerUid)
-    if (!pc) {
-      pc = await this.createPeerConnection(peerUid, false)
-    }
-
-    // Only accept an offer if we are not already stable with a pending negotiation.
-    // If stable and we are the answerer (larger uid), set remote and answer.
-    if (pc.signalingState === 'stable') {
-      await pc.setRemoteDescription(offer)
-      const answer = await pc.createAnswer()
-      await pc.setLocalDescription(answer)
-      set(ref(db, `rooms/${this.roomId}/signaling/${peerUid}`), {
-        type: 'answer',
-        from: this.localUid,
-        sdp: answer.sdp,
-        timestamp: Date.now(),
-      })
-    } else if (pc.signalingState === 'have-remote-offer') {
-      // Already answering; ignore duplicate
-      return
-    } else {
-      // Robust: roll back local description if we were the initiator receiving an offer
-      try {
-        await pc.setRemoteDescription(offer)
-        const answer = await pc.createAnswer()
-        await pc.setLocalDescription(answer)
-        set(ref(db, `rooms/${this.roomId}/signaling/${peerUid}`), {
-          type: 'answer',
-          from: this.localUid,
-          sdp: answer.sdp,
-          timestamp: Date.now(),
-        })
-      } catch {
-        // Ignore negotiation conflicts; deterministic initiator should prevent these
-      }
-    }
-  }
-
-  private async handleAnswer(peerUid: string, answer: RTCSessionDescriptionInit): Promise<void> {
-    const pc = this.peerConnections.get(peerUid)
-    if (!pc) return
-    if (pc.signalingState === 'stable') {
-      // Answer arrived but we are stable (e.g. duplicate or late). Ignore safely.
-      return
-    }
-    try {
-      await pc.setRemoteDescription(answer)
-    } catch {
-      // Ignore if already set / out of order
-    }
-  }
-
-  private async handleCandidate(peerUid: string, candidate: RTCIceCandidateInit): Promise<void> {
-    const pc = this.peerConnections.get(peerUid)
-    if (pc) {
-      await pc.addIceCandidate(candidate)
-    }
-  }
-
-  async muteAudio(muted: boolean): Promise<void> {
-    if (!this.localStream) return
-    const audioTrack = this.localStream.getAudioTracks()[0]
-    if (audioTrack) audioTrack.enabled = !muted
-  }
-
-  async toggleVideo(enabled: boolean): Promise<void> {
-    if (!this.localStream) return
-    const videoTrack = this.localStream.getVideoTracks()[0]
-    if (videoTrack) videoTrack.enabled = enabled
-  }
-
-  async switchCamera(): Promise<void> {
-    if (!this.localStream) return
-    const videoTrack = this.localStream.getVideoTracks()[0]
-    if (!videoTrack) return
-
-    const currentSettings = videoTrack.getSettings()
-    const facingMode = currentSettings.facingMode
-    const newFacingMode = facingMode === 'user' ? 'environment' : 'user'
-
-    const newStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { exact: newFacingMode } },
-      audio: false,
-    })
-
-    const newVideoTrack = newStream.getVideoTracks()[0]
-    if (!newVideoTrack) return
-
-    // Replace track on all peer connections
-    for (const pc of this.peerConnections.values()) {
-      const sender = pc.getSenders().find((s) => s.track?.kind === 'video')
-      if (sender) {
-        await sender.replaceTrack(newVideoTrack)
-      }
-    }
-
-    // Update local stream
-    const audioTrack = this.localStream.getAudioTracks()[0]
-    this.localStream = new MediaStream([newVideoTrack, ...(audioTrack ? [audioTrack] : [])])
-
-    this.callbacks?.onRemoteStream?.('local', this.localStream)
-  }
-
-  getRemoteStream(uid: string): MediaStream | undefined {
-    return this.remoteStreams.get(uid)
-  }
-
-  getRemoteStreams(): [string, MediaStream][] {
-    return Array.from(this.remoteStreams.entries())
-  }
-
-  getLocalStream(): MediaStream | null {
+  setCallbacks(callbacks: Callbacks) { this.callbacks = callbacks }
+  async initLocalMedia(constraints: MediaStreamConstraints = {video:true,audio:true}) {
+    this.localStream?.getTracks().forEach(t=>t.stop())
+    this.localStream = await navigator.mediaDevices.getUserMedia(constraints)
     return this.localStream
   }
-
-  async leaveCall(): Promise<void> {
-    // Close all peer connections
-    for (const [uid, pc] of this.peerConnections) {
-      pc.close()
-      this.callbacks?.onPeerLeft?.(uid)
+  async joinCall(roomId:string,uid:string,stream:MediaStream) {
+    if(this.session) await this.leaveCall(false)
+    this.roomId=roomId; this.uid=uid; this.session=crypto.randomUUID(); this.localStream=stream
+    const callSession=this.session
+    const presence=ref(db,`rooms/${roomId}/callPresence/${uid}/${callSession}`)
+    const mailbox=ref(db,`signals/${roomId}/${uid}/${callSession}`)
+    const publish=async()=>{
+      if(this.session!==callSession)return
+      await onDisconnect(presence).remove()
+      await set(presence,{joinedAt:serverTimestamp()})
     }
-    this.peerConnections.clear()
-    this.remoteStreams.clear()
-
-    // Stop local tracks
-    if (this.localStream) {
-      this.localStream.getTracks().forEach((track) => track.stop())
-      this.localStream = null
+    this.subscriptions.push(onValue(ref(db,'.info/connected'), snap=>{
+      if(snap.val()===true) void publish().catch(err=>this.error(null,err))
+    }))
+    await publish()
+    this.subscriptions.push(onValue(ref(db,`rooms/${roomId}/callPresence`), snap=>{
+      if(this.session!==callSession)return
+      const next=new Map<string,string>()
+      for(const [id, sessions] of Object.entries(snap.val()||{})){
+        if(id===uid)continue
+        const list=Object.entries(sessions as Record<string,{joinedAt:number}>).sort((a,b)=>b[1].joinedAt-a[1].joinedAt || b[0].localeCompare(a[0]))
+        if(list[0])next.set(id,list[0][0])
+      }
+      this.remoteSessions=next
+      for(const [id, peer] of this.peers) if(next.get(id)!==peer.session) this.removePeer(id)
+      for(const [id,sid] of next) if(!this.peers.has(id))this.createPeer(id,sid)
+    },err=>this.error(null,err)))
+    this.subscriptions.push(onValue(mailbox,snap=>{
+      if(this.session!==callSession)return
+      snap.forEach(senderSnap=>{
+        const sender=senderSnap.key!
+        senderSnap.forEach(messageSnap=>{
+          const key=sender+'/'+messageSnap.key
+          if(this.processed.has(key))return
+          this.processed.add(key)
+          const message=messageSnap.val() as Signal
+          const expected=this.remoteSessions.get(sender)
+          if(expected && expected!==message.fromSession){void remove(messageSnap.ref).catch(()=>{});return}
+          const peer=this.peers.get(sender) || this.createPeer(sender,message.fromSession)
+          if(peer.session!==message.fromSession){void remove(messageSnap.ref).catch(()=>{});return}
+          peer.chain=peer.chain.then(()=>this.consume(sender,peer,message)).catch(err=>this.error(sender,err)).finally(()=>{void remove(messageSnap.ref).catch(()=>{})})
+        })
+      })
+    },err=>this.error(null,err)))
+  }
+  private error(uid:string|null,error:unknown){
+    this.callbacks.onError?.(uid,error instanceof Error?error.message:String(error))
+  }
+  private async send(to:string,peer:Peer,type:Signal['type'],payload:unknown){
+    if(!this.session || this.peers.get(to)!==peer)return
+    await push(ref(db,`signals/${this.roomId}/${to}/${peer.session}/${this.uid}`),{fromSession:this.session,type,payload:JSON.stringify(payload),sentAt:serverTimestamp()})
+  }
+  private createPeer(uid:string,session:string):Peer{
+    const pc=new RTCPeerConnection(configuration)
+    const peer:Peer={pc,session,candidates:[],chain:Promise.resolve(),stream:new MediaStream(),senders:new Map()}
+    this.peers.set(uid,peer)
+    for(const kind of ['audio','video'] as const){
+      const track=this.localStream?.getTracks().find(t=>t.kind===kind)
+      const transceiver=pc.addTransceiver(track||kind,{direction:'sendrecv',...(track&&this.localStream?{streams:[this.localStream]}:{})})
+      peer.senders.set(kind,transceiver.sender)
     }
-
-    // Clean up signaling
-    if (this.roomId) {
-      try {
-        set(ref(db, `rooms/${this.roomId}/signaling/${this.localUid}`), null)
-      } catch {
-        // Ignore cleanup errors
+    pc.ontrack=event=>{
+      if(this.peers.get(uid)!==peer)return
+      if(!peer.stream.getTracks().some(t=>t.id===event.track.id))peer.stream.addTrack(event.track)
+      this.callbacks.onRemoteStream?.(uid,peer.stream)
+    }
+    pc.onicecandidate=event=>{
+      if(event.candidate)void this.send(uid,peer,'candidate',event.candidate.toJSON()).catch(err=>this.error(uid,err))
+    }
+    pc.onconnectionstatechange=()=>{
+      if(this.peers.get(uid)!==peer)return
+      this.callbacks.onConnection?.(uid,pc.connectionState)
+      if(pc.connectionState==='failed'&&this.uid<uid){
+        peer.chain=peer.chain.then(()=>this.offer(uid,peer,true)).catch(err=>this.error(uid,err))
       }
     }
-
-    this.roomId = ''
-    this.localUid = ''
+    if(this.uid<uid)peer.chain=peer.chain.then(()=>this.offer(uid,peer)).catch(err=>this.error(uid,err))
+    return peer
   }
-
-  removePeer(uid: string): void {
-    const pc = this.peerConnections.get(uid)
-    if (pc) {
-      pc.close()
-      this.peerConnections.delete(uid)
+  private async offer(uid:string,peer:Peer,restart=false){
+    if(peer.pc.signalingState!=='stable'||this.peers.get(uid)!==peer)return
+    await peer.pc.setLocalDescription(await peer.pc.createOffer({iceRestart:restart}))
+    await this.send(uid,peer,'offer',peer.pc.localDescription)
+  }
+  private async consume(uid:string,peer:Peer,message:Signal){
+    if(this.peers.get(uid)!==peer)return
+    const pc=peer.pc
+    if(message.type==='candidate'){
+      const candidate=JSON.parse(message.payload) as RTCIceCandidateInit
+      if(!pc.remoteDescription)peer.candidates.push(candidate)
+      else await pc.addIceCandidate(candidate)
+      return
     }
-    this.remoteStreams.delete(uid)
-    this.callbacks?.onPeerLeft?.(uid)
+    const description=JSON.parse(message.payload) as RTCSessionDescriptionInit
+    if(message.type==='offer'){
+      if(this.uid<uid || pc.signalingState!=='stable')return
+      await pc.setRemoteDescription(description)
+      for(const candidate of peer.candidates.splice(0))await pc.addIceCandidate(candidate)
+      await pc.setLocalDescription(await pc.createAnswer())
+      await this.send(uid,peer,'answer',pc.localDescription)
+    }else if(pc.signalingState==='have-local-offer'){
+      await pc.setRemoteDescription(description)
+      for(const candidate of peer.candidates.splice(0))await pc.addIceCandidate(candidate)
+    }
+  }
+  async muteAudio(muted:boolean){
+    await this.setTrack('audio',!muted)
+    if(this.roomId&&this.uid)await set(ref(db,`rooms/${this.roomId}/participants/${this.uid}/isMuted`),muted)
+  }
+  async toggleVideo(enabled:boolean){
+    await this.setTrack('video',enabled)
+    if(this.roomId&&this.uid)await set(ref(db,`rooms/${this.roomId}/participants/${this.uid}/hasVideo`),enabled)
+  }
+  private async setTrack(kind:'audio'|'video',enabled:boolean){
+    if(!this.localStream)this.localStream=new MediaStream()
+    let track=this.localStream.getTracks().find(t=>t.kind===kind&&t.readyState==='live')
+    if(!track&&enabled){
+      const acquired=await navigator.mediaDevices.getUserMedia({audio:kind==='audio',video:kind==='video'})
+      track=acquired.getTracks()[0]
+      if(!track)throw new Error('No media device available')
+      this.localStream.addTrack(track)
+      await Promise.all(Array.from(this.peers.values()).map(p=>p.senders.get(kind)?.replaceTrack(track!)))
+    }
+    if(track)track.enabled=enabled
+  }
+  getLocalStream(){return this.localStream}
+  private removePeer(uid:string){
+    const peer=this.peers.get(uid)
+    if(peer){this.peers.delete(uid);peer.pc.close();peer.stream.getTracks().forEach(t=>t.stop());this.callbacks.onPeerLeft?.(uid)}
+  }
+  async leaveCall(stopTracks=true){
+    const room=this.roomId,uid=this.uid,session=this.session
+    this.session='';this.roomId='';this.uid=''
+    this.subscriptions.splice(0).forEach(unsub=>unsub())
+    for(const id of this.peers.keys())this.removePeer(id)
+    this.remoteSessions.clear();this.processed.clear()
+    if(stopTracks){this.localStream?.getTracks().forEach(t=>t.stop());this.localStream=null}
+    if(session&&room&&uid){
+      const presence=ref(db,`rooms/${room}/callPresence/${uid}/${session}`)
+      await Promise.allSettled([remove(presence),remove(ref(db,`signals/${room}/${uid}/${session}`)),onDisconnect(presence).cancel()])
+    }
   }
 }
-
-export const webrtcService = new WebRTCService()
+export const webrtcService=new WebRTCService()

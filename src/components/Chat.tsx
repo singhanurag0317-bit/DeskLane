@@ -12,6 +12,7 @@ export default function Chat({ roomId }: ChatProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [text, setText] = useState('')
   const [loading, setLoading] = useState(false)
+  const [error,setError] = useState('')
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -35,8 +36,9 @@ export default function Chat({ roomId }: ChatProps) {
         text.trim()
       )
       setText('')
+      setError('')
     } catch (err) {
-      console.error('Failed to send message', err)
+      setError(err instanceof Error ? err.message : 'Unable to send message')
     } finally {
       setLoading(false)
     }
@@ -75,6 +77,7 @@ export default function Chat({ roomId }: ChatProps) {
         <div ref={messagesEndRef} />
       </div>
 
+      {error && <p role="alert" className="text-red-500">{error}</p>}
       <div className="p-3 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-700">
         <div className="flex gap-2">
           <input
@@ -82,7 +85,8 @@ export default function Chat({ roomId }: ChatProps) {
             placeholder="Type a message..."
             value={text}
             onChange={(e) => setText(e.target.value)}
-            onKeyPress={(e) => e.key === 'Enter' && sendMessage()}
+            maxLength={4000}
+            onKeyDown={(e) => e.key === 'Enter' && !loading && sendMessage()}
             className="flex-1 px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           <button
