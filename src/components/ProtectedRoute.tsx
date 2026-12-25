@@ -18,12 +18,14 @@ export default function ProtectedRoute() {
       }catch(err){setStatus(err instanceof Error?err.message:'Verification failed.')}
       finally{setBusy(false)}
     }
-    return <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 px-4">
+    return <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 px-4 text-gray-900 dark:text-gray-100">
       <div className="max-w-md w-full bg-white dark:bg-gray-800 rounded-xl shadow-lg p-8 text-center space-y-4">
-        <h2 className="text-xl font-bold">Verify your email</h2><p>We sent a verification link to {user.email}. Please verify to continue.</p>
-        <button disabled={busy} onClick={()=>void action(true)}>I've verified my email</button>
-        <button disabled={busy} onClick={()=>void action(false)}>Resend verification email</button>
-        <button onClick={()=>void logout()}>Sign out</button>
+        <h2 className="text-xl font-bold">Verify your email</h2><p>Verify {user.email} to continue. Check your inbox and spam folder, or resend the email.</p>
+        <div className="flex flex-col gap-3">
+          <button className="rounded-lg bg-blue-700 px-4 py-3 font-medium text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:opacity-60" disabled={busy} onClick={()=>void action(true)}>I've verified my email</button>
+          <button className="rounded-lg border border-gray-400 dark:border-gray-500 px-4 py-3 font-medium hover:bg-gray-100 dark:hover:bg-gray-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:opacity-60" disabled={busy} onClick={()=>void action(false)}>Resend verification email</button>
+          <button className="rounded-lg px-4 py-3 font-medium text-blue-700 dark:text-blue-300 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500" onClick={()=>void logout()}>Sign out</button>
+        </div>
         {status&&<p role="status">{status}</p>}
       </div>
     </div>
